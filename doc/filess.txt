@@ -138,9 +138,14 @@ copies, and deletes that will run on synchronization. The aligned prefixes are
   pending move or delete remains pending. Revert the pending change to restore
   the source and remove any pasted target.
 - Removing a copy forgets the clipboard entry; the source is untouched.
-- In the explorer, copy/move targets use their operation highlight. Copy/move
-  sources use a faint `FilessPendingSource` highlight; a cut which will be
-  deleted uses `FilessStatusDelete`.
+- In the explorer, copy/move targets use `FilessPendingTarget` (pale green
+  background, blue text). Copy sources use `FilessPendingCopySource` (pale
+  blue background, normal text); move sources use `FilessPendingMoveSource`
+  (same background, yellow text). A cut which will be deleted uses
+  `FilessStatusDelete`.
+- The pending colors adapt to the active color scheme. `Del` and `New` colors
+  synthesize the blue accent, `Directory` keeps it blue, and
+  `DiagnosticWarn` supplies the yellow. They are rebuilt after `ColorScheme`.
 - The clipboard is scoped to the current explorer session.
 - Window paths are relative to the project root (the Git root, otherwise the
   current working directory); paths outside it stay absolute.

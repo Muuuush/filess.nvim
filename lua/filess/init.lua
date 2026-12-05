@@ -1,5 +1,6 @@
 local config = require('filess.config')
 local state = require('filess.state')
+local colors = require('filess.colors')
 
 local M = {}
 
@@ -26,9 +27,6 @@ local highlights = {
   FilessStatusCreate = { link = 'DiffAdd' },
   FilessStatusDelete = { link = 'DiffDelete' },
   FilessStatusChange = { link = 'DiffChange' },
-  FilessStatusCopy = { link = 'DiffText' },
-  FilessStatusMove = { link = 'DiagnosticWarn' },
-  FilessPendingSource = { link = 'Comment' },
 }
 
 local function define_highlights()
@@ -43,6 +41,7 @@ end
 M.setup = function(opts)
   state.config = config.normalize(opts)
   define_highlights()
+  colors.apply()
 
   _G.FilessGutterClick = function(minwid, clicks, button, mods)
     local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
@@ -53,6 +52,10 @@ M.setup = function(opts)
   if ok_mouse then mouse.setup_menu() end
 
   local filess_group = vim.api.nvim_create_augroup('FilessGlobal', { clear = true })
+  vim.api.nvim_create_autocmd('ColorScheme', {
+    group = filess_group,
+    callback = function() colors.apply() end,
+  })
   vim.api.nvim_create_autocmd({ 'BufEnter', 'MenuPopup' }, {
     group = filess_group,
     callback = function()
