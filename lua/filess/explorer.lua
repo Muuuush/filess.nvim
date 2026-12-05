@@ -161,6 +161,14 @@ local function preview_clipboard_ids(explorer)
   return cut, copy
 end
 
+local function preview_name(name)
+  return (name:gsub('%z', '\\0'):gsub('\r', '\\r'):gsub('\n', '\\n'))
+end
+
+local function preview_line_is_text(line)
+  return line:find('[\r\n]') == nil and line:find('%z') == nil
+end
+
 local function preview_from_view(explorer, view, max_lines)
   if not view_mod.is_valid_buf(view.buf) then return nil end
   view_mod.refresh_meta(explorer, view)
@@ -173,6 +181,7 @@ local function preview_from_view(explorer, view, max_lines)
       local name = meta.name or ''
       if meta.is_dir then name = util.strip_trailing_slash(name) end
       if name ~= '' then
+        name = preview_name(name)
         lines[#lines + 1] = name
         local icon, hl = icons.get(name, meta.is_dir, false, meta.is_link)
         icon_meta[#lines] = { icon = icon, hl = hl }
@@ -204,8 +213,9 @@ local function read_preview_lines(path, max_lines, explorer)
     local lines, icon_meta, hl_meta = {}, {}, {}
     for _, entry in ipairs(entries) do
       if #lines >= max_lines then break end
-      lines[#lines + 1] = entry.name
-      local icon, hl = icons.get(entry.name, entry.fs_type == 'directory', false, entry.is_link)
+      local name = preview_name(entry.name)
+      lines[#lines + 1] = name
+      local icon, hl = icons.get(name, entry.fs_type == 'directory', false, entry.is_link)
       icon_meta[#lines] = { icon = icon, hl = hl }
       local path_id = path_index.get_id(entry.path)
       if path_id ~= nil and cut[path_id] then
@@ -228,6 +238,11 @@ local function read_preview_lines(path, max_lines, explorer)
   local ok, lines = pcall(vim.fn.readfile, path, '', max_lines)
   if not ok then return { '-No access-' }, nil, nil end
   if #lines == 0 then lines = { '' } end
+  for _, line in ipairs(lines) do
+    -- `readfile()` can turn a NUL byte into a newline inside a returned
+    -- "line"; nvim_buf_set_lines() rejects such strings.
+    if not preview_line_is_text(line) then return { '-Non-text file-' }, nil, nil end
+  end
   return lines, nil, nil
 end
 

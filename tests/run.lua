@@ -596,6 +596,24 @@ do
   close(ex)
 end
 
+-- Binary preview must not feed embedded newlines to nvim_buf_set_lines --------
+section('binary preview')
+do
+  local root = new_root('binarypreview')
+  local binary = root .. '/binary.bin'
+  local fd = assert(vim.uv.fs_open(binary, 'w', 438))
+  vim.uv.fs_write(fd, string.rep('a', 1024) .. '\0tail', 0)
+  vim.uv.fs_close(fd)
+
+  local ex = open(root)
+  ex.opts.windows.preview = true
+  select_name(ex, 'binary.bin')
+  require('filess.explorer').update_preview(ex)
+  local lines = vim.api.nvim_buf_get_lines(ex.preview.buf, 0, -1, false)
+  check(lines[1] == '-Non-text file-', 'binary preview uses a safe placeholder')
+  close(ex)
+end
+
 -- Directory preview reflects pending clipboard state ------------------------
 section('directory preview pending state')
 do
