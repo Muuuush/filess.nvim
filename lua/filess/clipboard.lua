@@ -17,8 +17,14 @@ end
 
 local function refresh_decor(explorer)
   local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
-  if not ok then return end
-  for _, view in pairs(explorer.views or {}) do statuscolumn.refresh(explorer, view) end
+  if ok then
+    for _, view in pairs(explorer.views or {}) do statuscolumn.refresh(explorer, view) end
+  end
+  local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
+  if ok_explorer then
+    if explorer.preview ~= nil then explorer.preview.path = nil end
+    explorer_mod.update_preview(explorer)
+  end
 end
 
 local function find_entry(explorer, path_id, op)
@@ -259,6 +265,7 @@ M.paste = function(explorer)
     vim.api.nvim_win_set_cursor(win, { cursor[1] + #lines, 0 })
     first_line = cursor[1] + 1
   end
+  view.cursor = view_mod.tweak_cursor(win) or vim.api.nvim_win_get_cursor(win)
 
   -- Track the exact pasted line for each cut entry. This is important when
   -- several clipboard entries share a path id (for example a copy plus a cut).
@@ -278,7 +285,7 @@ M.paste = function(explorer)
   view_mod.refresh_meta(explorer, view)
   view_mod.decorate(explorer, view)
   require('filess.explorer').update_window_titles(explorer)
-  require('filess.explorer').update_window_heights(explorer)
+  require('filess.explorer').update_window_heights(explorer, view.path)
   require('filess.explorer').update_preview(explorer)
   M.refresh_panel(explorer)
   refresh_decor(explorer)

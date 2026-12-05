@@ -95,7 +95,7 @@ Buffer editing ~
 Press `=` to apply. Delete actions ask for confirmation; other actions are
 applied directly with a notification. Existing targets are not overwritten.
 
-The hidden `/id` prefix in each line is an implementation detail used for
+The hidden `/id/` prefix in each line is an implementation detail used for
 diffing and cross-directory paste. Do not edit it manually.
 
 ==============================================================================
@@ -126,10 +126,11 @@ Mouse ~
 - Click parent column: go back
 - Ctrl+click: toggle multiple selection
 - Shift+click: range selection
-- Right click: native Neovim PopUp menu with a Filess submenu
-  (Open / Cut / Copy / Paste / Rename / Delete / New File / New Folder)
-  The menu is registered only while a filess buffer is active; `mousemodel`
-  is temporarily set to `popup_setpos`.
+- Right click: native Neovim PopUp menu with flat `Filess:` items
+  (Open / Cut / Copy / Paste / Rename / Delete / New File / New Folder).
+  Flat items are used because console/TUI popup menus do not support submenus.
+  The menu is registered while a filess buffer is active; `mousemodel` is
+  temporarily set to `popup_setpos`.
 - Gutter click: same as row click
 
 Enable mouse in Neovim (`mouse=a` or at least `mouse=n`) for the mouse layer.

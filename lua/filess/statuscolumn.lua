@@ -93,7 +93,7 @@ M.click = function(_, clicks, button, mods)
 
   vim.api.nvim_set_current_win(pos.winid)
   pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
-  view.cursor = { lnum, math.max(pos.column - 1, 0) }
+  view.cursor = require('filess.view').tweak_cursor(pos.winid) or vim.api.nvim_win_get_cursor(pos.winid)
 
   local ok, explorer_mod = pcall(require, 'filess.explorer')
   if ok then explorer_mod.set_depth(explorer, depth, { focus = true }) end

@@ -100,13 +100,13 @@ M.read_dir = function(path, opts)
 end
 
 M.parse_line = function(line)
-  local id, name = line:match('^/(%d+)(.*)$')
+  local id, name = line:match('^/(%d+)/(.*)$')
   if id ~= nil then return tonumber(id), name end
   return nil, line
 end
 
 M.format_line = function(id, name)
-  return '/' .. tostring(id) .. name
+  return '/' .. tostring(id) .. '/' .. name
 end
 
 M.ends_with_slash = function(name)

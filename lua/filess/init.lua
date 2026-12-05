@@ -48,18 +48,16 @@ M.setup = function(opts)
   local filess_group = vim.api.nvim_create_augroup('FilessGlobal', { clear = true })
   vim.api.nvim_create_autocmd('BufEnter', {
     group = filess_group,
-    callback = function(args)
+    callback = function()
       local ok, mouse = pcall(require, 'filess.mouse')
-      if ok then mouse.update_native_menu(args.buf) end
+      if ok then mouse.update_native_menu() end
     end,
   })
-  vim.api.nvim_create_autocmd('BufLeave', {
+  vim.api.nvim_create_autocmd('MenuPopup', {
     group = filess_group,
-    callback = function(args)
-      if state.view(args.buf) ~= nil then
-        local ok, mouse = pcall(require, 'filess.mouse')
-        if ok then mouse.remove_native_menu() end
-      end
+    callback = function()
+      local ok, mouse = pcall(require, 'filess.mouse')
+      if ok then mouse.update_native_menu() end
     end,
   })
   vim.api.nvim_create_autocmd('TabClosed', {
@@ -72,6 +70,8 @@ M.setup = function(opts)
           require('filess.view').cleanup(explorer)
         end
       end
+      local ok, mouse = pcall(require, 'filess.mouse')
+      if ok then mouse.update_native_menu() end
     end,
   })
 
@@ -86,7 +86,7 @@ M.setup = function(opts)
   set_command('FilessClipboard', function() M.clipboard() end, 'Toggle filess clipboard')
 
   local ok_global_mouse, global_mouse = pcall(require, 'filess.mouse')
-  if ok_global_mouse then global_mouse.update_native_menu(vim.api.nvim_get_current_buf()) end
+  if ok_global_mouse then global_mouse.update_native_menu() end
 
   return M
 end

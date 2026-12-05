@@ -6,6 +6,7 @@ local icons = require('filess.icons')
 
 local M = {}
 local ns_preview_sign = vim.api.nvim_create_namespace('filess_preview_sign')
+local ns_preview_hl = vim.api.nvim_create_namespace('filess_preview_hl')
 
 local function is_valid_win(win)
   return win ~= nil and vim.api.nvim_win_is_valid(win)
@@ -135,7 +136,7 @@ local function create_window(explorer, view, depth, row, col, width, height)
   local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
   if ok then statuscolumn.setup_window(win) end
   vim.api.nvim_win_call(win, function()
-    vim.fn.matchadd('Conceal', [[^/\d\+]])
+    vim.fn.matchadd('Conceal', [[^/\d\+/]])
   end)
   util.event('FilessWindowOpen', { win_id = win, buf_id = view.buf })
   return win
@@ -149,33 +150,85 @@ local function close_preview(explorer)
   explorer.preview = { win = nil, buf = nil, path = nil }
 end
 
-local function read_preview_lines(path, max_lines)
+local function preview_clipboard_ids(explorer)
+  local cut, copy = {}, {}
+  for _, entry in ipairs((explorer and explorer.clipboard and explorer.clipboard.entries) or {}) do
+    if entry.path_id ~= nil then
+      if entry.op == 'cut' then cut[entry.path_id] = true end
+      if entry.op == 'copy' then copy[entry.path_id] = true end
+    end
+  end
+  return cut, copy
+end
+
+local function preview_from_view(explorer, view, max_lines)
+  if not view_mod.is_valid_buf(view.buf) then return nil end
+  view_mod.refresh_meta(explorer, view)
+  local cut, copied = preview_clipboard_ids(explorer)
+  local lines, icon_meta, hl_meta = {}, {}, {}
+
+  for _, meta in ipairs(view.meta) do
+    if #lines >= max_lines then break end
+    if not meta.is_blank then
+      local name = meta.name or ''
+      if meta.is_dir then name = util.strip_trailing_slash(name) end
+      if name ~= '' then
+        lines[#lines + 1] = name
+        local icon, hl = icons.get(name, meta.is_dir, false, meta.is_link)
+        icon_meta[#lines] = { icon = icon, hl = hl }
+        if meta.path_id ~= nil and cut[meta.path_id] then
+          hl_meta[#lines] = 'FilessCut'
+        elseif meta.path_id ~= nil and copied[meta.path_id] then
+          hl_meta[#lines] = 'FilessCopied'
+        end
+      end
+    end
+  end
+
+  if #lines == 0 then return { '-Empty directory-' }, nil, nil end
+  return lines, icon_meta, hl_meta
+end
+
+local function read_preview_lines(path, max_lines, explorer)
   local fs_type = util.type(path)
   if fs_type == 'directory' then
+    local view = explorer and explorer.views[util.norm(path)]
+    if view ~= nil and view.error == nil then
+      local lines, icon_meta, hl_meta = preview_from_view(explorer, view, max_lines)
+      if lines ~= nil then return lines, icon_meta, hl_meta end
+    end
+
     local entries = util.read_dir(path)
-    if entries == nil then return { '-No access-' }, nil end
-    local lines, icon_meta = {}, {}
+    if entries == nil then return { '-No access-' }, nil, nil end
+    local cut, copied = preview_clipboard_ids(explorer)
+    local lines, icon_meta, hl_meta = {}, {}, {}
     for _, entry in ipairs(entries) do
       if #lines >= max_lines then break end
       lines[#lines + 1] = entry.name
       local icon, hl = icons.get(entry.name, entry.fs_type == 'directory', false, entry.is_link)
       icon_meta[#lines] = { icon = icon, hl = hl }
+      local path_id = path_index.get_id(entry.path)
+      if path_id ~= nil and cut[path_id] then
+        hl_meta[#lines] = 'FilessCut'
+      elseif path_id ~= nil and copied[path_id] then
+        hl_meta[#lines] = 'FilessCopied'
+      end
     end
-    if #lines == 0 then return { '-Empty directory-' }, nil end
-    return lines, icon_meta
+    if #lines == 0 then return { '-Empty directory-' }, nil, nil end
+    return lines, icon_meta, hl_meta
   end
-  if fs_type ~= 'file' then return { '-Special file-' }, nil end
+  if fs_type ~= 'file' then return { '-Special file-' }, nil, nil end
 
   local fd = vim.uv.fs_open(path, 'r', 438)
-  if fd == nil then return { '-No access-' } end
+  if fd == nil then return { '-No access-' }, nil, nil end
   local chunk = vim.uv.fs_read(fd, 1024, 0)
   vim.uv.fs_close(fd)
-  if chunk ~= nil and chunk:find('\0', 1, true) ~= nil then return { '-Non-text file-' } end
+  if chunk ~= nil and chunk:find('\0', 1, true) ~= nil then return { '-Non-text file-' }, nil, nil end
 
   local ok, lines = pcall(vim.fn.readfile, path, '', max_lines)
-  if not ok then return { '-No access-' } end
+  if not ok then return { '-No access-' }, nil, nil end
   if #lines == 0 then lines = { '' } end
-  return lines
+  return lines, nil, nil
 end
 
 M.update_preview = function(explorer)
@@ -217,10 +270,11 @@ M.update_preview = function(explorer)
 
   if preview.path ~= meta.path then
     preview.path = meta.path
-    local lines, icon_meta = read_preview_lines(meta.path, max_height)
+    local lines, icon_meta, hl_meta = read_preview_lines(meta.path, max_height, explorer)
     vim.bo[preview.buf].modifiable = true
     vim.api.nvim_buf_set_lines(preview.buf, 0, -1, false, lines)
     pcall(vim.api.nvim_buf_clear_namespace, preview.buf, ns_preview_sign, 0, -1)
+    pcall(vim.api.nvim_buf_clear_namespace, preview.buf, ns_preview_hl, 0, -1)
     if meta.is_dir and explorer.opts.content.icons ~= false and icon_meta ~= nil then
       for lnum, icon_data in ipairs(icon_meta) do
         if icon_data.icon ~= nil and icon_data.icon ~= '' then
@@ -228,6 +282,19 @@ M.update_preview = function(explorer)
             sign_text = icon_data.icon,
             sign_hl_group = icon_data.hl or 'FilessFileIcon',
             priority = 10,
+          })
+        end
+      end
+    end
+    if hl_meta ~= nil then
+      -- hl_meta can have holes (only pending entries are highlighted), so
+      -- ipairs would stop at the first nil slot.
+      for lnum = 1, #lines do
+        local line_hl = hl_meta[lnum]
+        if line_hl ~= nil then
+          pcall(vim.api.nvim_buf_set_extmark, preview.buf, ns_preview_hl, lnum - 1, 0, {
+            line_hl_group = line_hl,
+            priority = 20,
           })
         end
       end
@@ -369,6 +436,7 @@ M.ensure_windows = function(explorer)
       config.width, config.height = data.width, height
       pcall(vim.api.nvim_win_set_config, win, config)
     end
+    view_mod.tweak_cursor(win)
   end
 
   explorer.windows = {}
@@ -380,7 +448,7 @@ M.ensure_windows = function(explorer)
   ensure_preview_window(explorer)
 end
 
-M.update_window_heights = function(explorer)
+M.update_window_heights = function(explorer, changed_path)
   explorer = get_explorer(explorer)
   if explorer == nil or explorer.closing then return end
   local tabline, max_height = window_height()
@@ -396,6 +464,9 @@ M.update_window_heights = function(explorer)
         end
       end
     end
+  end
+  if changed_path ~= nil and explorer.preview ~= nil and explorer.preview.path ~= nil and util.norm(explorer.preview.path) == util.norm(changed_path) then
+    explorer.preview.path = nil
   end
   M.update_preview(explorer)
 end
@@ -693,6 +764,10 @@ M.close = function(opts)
   if is_valid_win(explorer.target_window) then
     pcall(vim.api.nvim_set_current_win, explorer.target_window)
   end
+  if tabpage == vim.api.nvim_get_current_tabpage() then
+    local ok_mouse, mouse = pcall(require, 'filess.mouse')
+    if ok_mouse then mouse.update_native_menu() end
+  end
   explorer.closing = false
   return true
 end
@@ -714,6 +789,7 @@ local function setup_autocmds(explorer)
       local ex, depth = state.explorer_by_win(win)
       if ex ~= explorer then return end
       explorer.depth_focus = depth
+      view_mod.tweak_cursor(win)
       M.ensure_windows(explorer)
       M.update_preview(explorer)
       M.update_window_titles(explorer)
@@ -729,10 +805,20 @@ local function setup_autocmds(explorer)
       if ex ~= explorer then return end
       local data = state.view(vim.api.nvim_win_get_buf(win))
       if data ~= nil and data.view ~= nil then
-        data.view.cursor = vim.api.nvim_win_get_cursor(win)
+        data.view.cursor = view_mod.tweak_cursor(win) or vim.api.nvim_win_get_cursor(win)
       end
       if M.sync_cursor_and_branch(explorer, depth) then M.ensure_windows(explorer) end
       if depth == explorer.depth_focus then M.update_preview(explorer) end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd({ 'CursorMovedI', 'InsertEnter' }, {
+    group = group,
+    callback = function()
+      if explorer.closing then return end
+      local win = vim.api.nvim_get_current_win()
+      local ex = state.explorer_by_win(win)
+      if ex == explorer then view_mod.tweak_cursor(win) end
     end,
   })
 
@@ -818,7 +904,11 @@ M.open = function(path, opts)
       for lnum, meta in ipairs(view.meta) do
         if meta.name == focus_name then
           local win = explorer.win_by_depth[1]
-          if is_valid_win(win) then vim.api.nvim_win_set_cursor(win, { lnum, 0 }) end
+          if is_valid_win(win) then
+            local line = vim.api.nvim_buf_get_lines(view.buf, lnum - 1, lnum, false)[1]
+            local col = math.min(view_mod.name_offset(line), math.max(0, #line - 1))
+            vim.api.nvim_win_set_cursor(win, { lnum, col })
+          end
           break
         end
       end
@@ -827,7 +917,7 @@ M.open = function(path, opts)
 
   M.update_preview(explorer)
   local ok_mouse, mouse = pcall(require, 'filess.mouse')
-  if ok_mouse then mouse.update_native_menu(vim.api.nvim_get_current_buf()) end
+  if ok_mouse then mouse.update_native_menu() end
   util.event('FilessExplorerOpen', { explorer = explorer })
   return explorer
 end

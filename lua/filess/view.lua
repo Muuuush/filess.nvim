@@ -9,6 +9,31 @@ local function is_valid_buf(buf)
   return buf ~= nil and vim.api.nvim_buf_is_valid(buf)
 end
 
+M.name_offset = function(line)
+  if line == nil then return 0 end
+  local prefix = line:match('^/%d+/')
+  return prefix ~= nil and #prefix or 0
+end
+
+-- Keep the cursor out of the concealed `/id` prefix. Without this, `ciw` and
+-- similar word motions can edit the path id and turn a rename into a
+-- delete+create pair.
+M.tweak_cursor = function(win)
+  win = win or vim.api.nvim_get_current_win()
+  if win == nil or not vim.api.nvim_win_is_valid(win) then return nil end
+  local buf = vim.api.nvim_win_get_buf(win)
+  if not is_valid_buf(buf) then return nil end
+  local cursor = vim.api.nvim_win_get_cursor(win)
+  local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1]
+  local offset = M.name_offset(line)
+  if offset > 0 and cursor[2] < offset then
+    local col = math.min(offset, math.max(0, #line - 1))
+    pcall(vim.api.nvim_win_set_cursor, win, { cursor[1], col })
+    return { cursor[1], col }
+  end
+  return cursor
+end
+
 local function sync_tick(view)
   if not is_valid_buf(view.buf) then return end
   view.synced_tick = vim.api.nvim_buf_get_changedtick(view.buf)
@@ -138,9 +163,11 @@ M.refresh = function(explorer, view, opts)
       end
     end
     local lnum = math.max(1, math.min(target_lnum or 1, math.max(1, #lines)))
+    local line = lines[lnum] or ''
+    local col = math.min(M.name_offset(line), math.max(0, #line - 1))
     local win = vim.fn.bufwinid(view.buf)
-    if win ~= -1 then pcall(vim.api.nvim_win_set_cursor, win, { lnum, 0 }) end
-    view.cursor = { lnum, 0 }
+    if win ~= -1 then pcall(vim.api.nvim_win_set_cursor, win, { lnum, col }) end
+    view.cursor = { lnum, col }
   end
 
   M.decorate(explorer, view)
@@ -157,7 +184,7 @@ M.on_edit = function(explorer, view)
   local ok = pcall(require, 'filess.explorer')
   if ok then
     require('filess.explorer').update_window_titles(explorer)
-    require('filess.explorer').update_window_heights(explorer)
+    require('filess.explorer').update_window_heights(explorer, view.path)
   end
 end
 
@@ -271,7 +298,7 @@ M.insert_line = function(explorer, view, line, is_dir)
   M.refresh_meta(explorer, view)
   M.decorate(explorer, view)
   require('filess.explorer').update_window_titles(explorer)
-  require('filess.explorer').update_window_heights(explorer)
+  require('filess.explorer').update_window_heights(explorer, view.path)
   return target
 end
 
@@ -287,7 +314,7 @@ M.delete_lines = function(explorer, view, lnums)
   M.refresh_meta(explorer, view)
   M.decorate(explorer, view)
   require('filess.explorer').update_window_titles(explorer)
-  require('filess.explorer').update_window_heights(explorer)
+  require('filess.explorer').update_window_heights(explorer, view.path)
 end
 
 M.mark_synced = function(explorer, view)

@@ -102,7 +102,7 @@ require('filess').refresh()
 ## Buffer editing
 
 Each directory is a normal editable buffer. Lines are filenames; the hidden
-`/id` prefix is an implementation detail.
+`/id/` prefix is an implementation detail.
 
 - Create a file: add a line like `name.txt`
 - Create a directory: add a line like `name/`
@@ -167,9 +167,10 @@ branch. Directory previews and the clipboard panel use the same gutter icons.
 - Click a parent column: go back to that column
 - Ctrl+click: toggle multi-selection
 - Shift+click: range selection
-- Right click uses Neovim's native `PopUp` menu, with a `Filess` submenu:
-  - Open / Cut / Copy / Paste / Rename / Delete / New File / New Folder
-  - The menu is registered while a filess buffer is active and removed on leave
+- Right click uses Neovim's native `PopUp` menu with flat items:
+  - `Filess: Open`, `Cut`, `Copy`, `Paste`, `Rename`, `Delete`, `New File`, `New Folder`
+  - Flat items are used because console/TUI popup menus do not support submenus
+  - The menu is registered while a filess buffer is active and removed on close
   - `mousemodel` is temporarily `popup_setpos` while the menu is active
 - Gutter clicks use the same actions as row clicks
 

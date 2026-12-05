@@ -103,7 +103,7 @@ do
   check(ex.views[root] ~= nil, 'root view exists')
   local lines = vim.api.nvim_buf_get_lines(ex.views[root].buf, 0, -1, false)
   check(#lines == 4, 'root has four buffer lines')
-  check(lines[1]:match('^/%d+sub$') ~= nil, 'directory line uses hidden path id')
+  check(lines[1]:match('^/%d+/sub$') ~= nil, 'directory line uses hidden path id')
 
   local win = ex.win_by_depth[1]
   check(vim.wo[win].statuscolumn == '%@v:lua.FilessGutterClick@%s', 'gutter is clickable statuscolumn')
@@ -159,8 +159,8 @@ do
   local a_id = lines[1]:match('^/(%d+)')
   local c_id = lines[3]:match('^/(%d+)')
   vim.api.nvim_buf_set_lines(view.buf, 0, -1, false, {
-    '/' .. a_id .. 'aa.txt',
-    '/' .. c_id .. 'c.md',
+    '/' .. a_id .. '/aa.txt',
+    '/' .. c_id .. '/c.md',
     'new.txt',
     'newdir/',
     'newdir/inner.txt',
@@ -236,6 +236,46 @@ do
   vim.wait(50)
   check(#require('filess.clipboard').get_entries(ex) == 0, 'p mapping returns paste-back cut')
   check(#vim.api.nvim_buf_get_lines(view.buf, 0, -1, false) == 2, 'p keeps the line in place')
+  close(ex)
+end
+
+-- ciw rename keeps the hidden path id ---------------------------------------
+section('ciw rename preserves path id')
+do
+  local root = new_root('ciw')
+  write_file(root .. '/alpha.txt', 'a')
+  vim.fn.mkdir(root .. '/folder', 'p')
+  local ex = open(root)
+  local view = ex.views[root]
+  local win = ex.win_by_depth[1]
+  local esc = vim.api.nvim_replace_termcodes('<Esc>', true, false, true)
+
+  local function place_at_name(name)
+    local lnum = line_of(view, name)
+    vim.api.nvim_win_set_cursor(win, { lnum, 0 })
+    vim.api.nvim_exec_autocmds('CursorMoved', {})
+    return lnum
+  end
+
+  place_at_name('alpha.txt')
+  vim.api.nvim_feedkeys('ciwbeta', 'x', false)
+  vim.api.nvim_feedkeys(esc, 'x', false)
+  vim.wait(50)
+  local line = vim.api.nvim_buf_get_lines(view.buf, line_of(view, 'beta.txt') - 1,
+    line_of(view, 'beta.txt'), false)[1]
+  check(line ~= nil and line:match('^/%d+/beta%.txt$') ~= nil, 'ciw rename keeps the path id')
+  local ok = sync_with_answer(1, ex)
+  check(ok == true and util.exists(root .. '/beta.txt'), 'ciw rename creates the renamed file')
+  check(not util.exists(root .. '/alpha.txt'), 'ciw rename removes the old name')
+  check(table.concat(vim.fn.readfile(root .. '/beta.txt'), '\n') == 'a', 'ciw rename preserves contents')
+
+  place_at_name('folder')
+  vim.api.nvim_feedkeys('ciwfolder2', 'x', false)
+  vim.api.nvim_feedkeys(esc, 'x', false)
+  vim.wait(50)
+  ok = sync_with_answer(1, ex)
+  check(ok == true and util.is_dir(root .. '/folder2'), 'ciw renames a directory')
+  check(not util.exists(root .. '/folder'), 'ciw removes the old directory name')
   close(ex)
 end
 
@@ -397,8 +437,8 @@ do
   vim.fn.mkdir(root .. '/src/dst', 'p')
   local ex = open(root .. '/src')
   local mouse = require('filess.mouse')
-  mouse.add_native_menu()
-  check(vim.fn.menu_info('PopUp.Filess.&Paste').display == 'Paste', 'native PopUp menu is registered')
+  check(vim.fn.menu_info('PopUp.Filess:\\ Paste').display == 'Filess: Paste', 'native PopUp menu is registered on open')
+  check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Filess')), 'native PopUp menu has no submenu')
   check(vim.o.mousemodel == 'popup_setpos', 'native popup mouse model is active')
   check(vim.tbl_isempty(vim.fn.maparg('<RightMouse>', 'n', false, true)),
     'no custom right-click float mapping is installed')
@@ -406,11 +446,15 @@ do
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
   go_in(ex, 'dst')
-  vim.cmd('emenu PopUp.Filess.Paste')
+  vim.cmd('emenu PopUp.Filess:\\ Paste')
   local dst_lines = vim.api.nvim_buf_get_lines(current_view(ex).buf, 0, -1, false)
   check(#dst_lines == 1 and dst_lines[1]:find('a.txt') ~= nil, 'native menu Paste inserts clipboard entry')
   mouse.remove_native_menu()
-  check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Filess.&Paste')), 'native PopUp menu is removed')
+  check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Filess:\\ Paste')), 'native PopUp menu is removed')
+  vim.api.nvim_exec_autocmds('MenuPopup', {})
+  check(vim.fn.menu_info('PopUp.Filess:\\ Paste').display == 'Filess: Paste',
+    'MenuPopup restores the native menu before showing it')
+  mouse.remove_native_menu()
   close(ex)
 end
 
@@ -537,6 +581,52 @@ do
 
   go_in(ex, 'two')
   check(ex.branch[2] == util.norm(root .. '/two'), 'can enter the new entry after trimming')
+  close(ex)
+end
+
+-- Directory preview reflects pending clipboard state ------------------------
+section('directory preview pending state')
+do
+  local root = new_root('previewpending')
+  write_file(root .. '/sub/a.txt', 'a')
+  write_file(root .. '/sub/b.txt', 'b')
+  vim.fn.mkdir(root .. '/dst', 'p')
+  local ex = open(root)
+  ex.opts.windows.preview = true
+  go_in(ex, 'sub')
+  select_name(ex, 'b.txt')
+  require('filess.clipboard').cut(ex)
+  require('filess.explorer').go_out()
+  local root_win = ex.win_by_depth[1]
+  local root_view = ex.views[root]
+  local sub_lnum = line_of(root_view, 'sub')
+  vim.api.nvim_win_set_cursor(root_win, { sub_lnum, 2 })
+  require('filess.explorer').update_preview(ex)
+  check(ex.preview.path == util.norm(root .. '/sub'), 'preview opens the pending source directory')
+  local preview_lines = vim.api.nvim_buf_get_lines(ex.preview.buf, 0, -1, false)
+  check(vim.tbl_contains(preview_lines, 'b.txt'), 'preview shows the cut source entry')
+  local cut_hl = 0
+  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(ex.preview.buf, -1, 0, -1, { details = true })) do
+    if mark[4].line_hl_group == 'FilessCut' then cut_hl = cut_hl + 1 end
+  end
+  check(cut_hl == 1, 'preview highlights the cut entry')
+
+  -- Paste into dst, then preview dst and check the pending target line.
+  local dst_lnum = line_of(root_view, 'dst')
+  vim.api.nvim_win_set_cursor(root_win, { dst_lnum, 2 })
+  require('filess.explorer').go_in()
+  require('filess.clipboard').paste(ex)
+  require('filess.explorer').go_out()
+  vim.api.nvim_win_set_cursor(root_win, { dst_lnum, 2 })
+  require('filess.explorer').update_preview(ex)
+  check(ex.preview.path == util.norm(root .. '/dst'), 'preview opens the pending target directory')
+  preview_lines = vim.api.nvim_buf_get_lines(ex.preview.buf, 0, -1, false)
+  check(vim.tbl_contains(preview_lines, 'b.txt'), 'preview shows the pending pasted target')
+  cut_hl = 0
+  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(ex.preview.buf, -1, 0, -1, { details = true })) do
+    if mark[4].line_hl_group == 'FilessCut' then cut_hl = cut_hl + 1 end
+  end
+  check(cut_hl == 1, 'preview highlights the pending target')
   close(ex)
 end
 

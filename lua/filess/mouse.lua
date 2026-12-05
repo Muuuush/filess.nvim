@@ -17,7 +17,7 @@ local function at_mouse()
   vim.api.nvim_set_current_win(pos.winid)
   if valid_line then
     pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
-    view.cursor = { lnum, math.max(pos.column - 1, 0) }
+    view.cursor = require('filess.view').tweak_cursor(pos.winid) or vim.api.nvim_win_get_cursor(pos.winid)
   end
   -- Cursor must be in place before set_depth/ensure_windows so a click on a
   -- different entry can trim the stale column to its right.
@@ -88,7 +88,7 @@ local function insert_new_line(explorer, folder)
   view.edited = true
   require('filess.view').refresh_meta(explorer, view)
   require('filess.view').decorate(explorer, view)
-  require('filess.explorer').update_window_heights(explorer)
+  require('filess.explorer').update_window_heights(explorer, view.path)
   if folder then util.notify('End the name with / to create a directory', vim.log.levels.INFO) end
   vim.cmd('startinsert!')
 end
@@ -106,46 +106,62 @@ end
 local native_menu_active = false
 local saved_mousemodel = nil
 
+local menu_items = {
+  { label = 'Filess:\\ Open', action = 'open' },
+  { label = 'Filess:\\ Cut', action = 'cut' },
+  { label = 'Filess:\\ Copy', action = 'copy' },
+  { label = 'Filess:\\ Paste', action = 'paste' },
+  { label = 'Filess:\\ Rename', action = 'rename' },
+  { label = 'Filess:\\ Delete', action = 'delete' },
+  { label = 'Filess:\\ New\\ File', action = 'new_file' },
+  { label = 'Filess:\\ New\\ Folder', action = 'new_folder' },
+}
+
 local function add_menu_item(label, action)
   vim.cmd(string.format(
-    'silent! nnoremenu <silent> PopUp.Filess.%s <Cmd>lua require("filess.mouse").native_action("%s")<CR>',
+    'silent! nnoremenu <silent> PopUp.%s <Cmd>lua require("filess.mouse").native_action("%s")<CR>',
     label, action))
 end
 
 M.add_native_menu = function()
-  if native_menu_active then return end
-  native_menu_active = true
-  if vim.o.mousemodel ~= 'popup_setpos' then
-    saved_mousemodel = vim.o.mousemodel
-    vim.o.mousemodel = 'popup_setpos'
+  if not native_menu_active then
+    native_menu_active = true
+    if vim.o.mousemodel ~= 'popup_setpos' then
+      saved_mousemodel = vim.o.mousemodel
+      vim.o.mousemodel = 'popup_setpos'
+    end
   end
 
-  add_menu_item('&Open', 'open')
-  add_menu_item('&Cut', 'cut')
-  add_menu_item('&Copy', 'copy')
-  add_menu_item('&Paste', 'paste')
-  add_menu_item('&Rename', 'rename')
-  add_menu_item('&Delete', 'delete')
-  vim.cmd('silent! nnoremenu <silent> PopUp.Filess.-sep- <Nop>')
-  add_menu_item('New\\ &File', 'new_file')
-  add_menu_item('New\\ &Folder', 'new_folder')
+  -- Console/TUI PopUp menus do not support submenus (vim/vim#7539), so these
+  -- are flat top-level items instead of a `Filess` submenu. Clear the old
+  -- submenu layout when reloading the plugin in the same session.
+  vim.cmd('silent! aunmenu PopUp.Filess')
+  for _, item in ipairs(menu_items) do add_menu_item(item.label, item.action) end
 end
 
 M.remove_native_menu = function()
+  -- Also clear a legacy `Filess` submenu after an in-session plugin reload.
+  vim.cmd('silent! aunmenu PopUp.Filess')
   if not native_menu_active then return end
   native_menu_active = false
-  vim.cmd('silent! aunmenu PopUp.Filess')
+  for _, item in ipairs(menu_items) do
+    vim.cmd('silent! aunmenu PopUp.' .. item.label)
+  end
   if saved_mousemodel ~= nil then
     pcall(function() vim.o.mousemodel = saved_mousemodel end)
     saved_mousemodel = nil
   end
 end
 
-M.update_native_menu = function(buf)
-  buf = buf or vim.api.nvim_get_current_buf()
-  local data = state.view(buf)
+local function menu_present()
+  local info = vim.fn.menu_info('PopUp.Filess:\\ Paste')
+  return type(info) == 'table' and info.name ~= nil and info.name ~= ''
+end
+
+M.update_native_menu = function()
+  local data = state.view(vim.api.nvim_get_current_buf())
   if data ~= nil and data.explorer.opts.options.mouse ~= false then
-    M.add_native_menu()
+    if not menu_present() then M.add_native_menu() end
   else
     M.remove_native_menu()
   end
