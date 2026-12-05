@@ -331,6 +331,53 @@ do
   close(ex)
 end
 
+-- Paths inside the active project are relative -------------------------------
+section('project-relative clipboard paths')
+do
+  local original_cwd = vim.fn.getcwd()
+  local project = new_root('project-paths')
+  vim.fn.mkdir(project .. '/.git', 'p')
+  write_file(project .. '/src/main.lua', 'return true')
+  write_file(project .. '-other/outside.lua', 'return false')
+  vim.fn.chdir(project .. '/src')
+
+  local ex = open(project .. '/src')
+  select_name(ex, 'main.lua')
+  require('filess.clipboard').copy(ex)
+  check(copied_system_text == 'src/main.lua', 'Git project path is relative to repository root')
+  close(ex)
+
+  ex = open(util.parent(project))
+  select_name(ex, util.base(project))
+  require('filess.clipboard').copy(ex)
+  check(copied_system_text == '.', 'project root itself is copied as dot')
+  close(ex)
+
+  ex = open(project .. '-other')
+  select_name(ex, 'outside.lua')
+  require('filess.clipboard').copy(ex)
+  check(copied_system_text == project .. '-other/outside.lua',
+    'similarly named sibling directory stays absolute')
+  close(ex)
+
+  local plain = new_root('plain-paths')
+  write_file(plain .. '/plain.txt', 'plain')
+  vim.fn.chdir(plain)
+  local original_fs_root = vim.fs.root
+  vim.fs.root = function() return nil end
+  ex = open(plain)
+  select_name(ex, 'plain.txt')
+  require('filess.clipboard').copy(ex)
+  check(copied_system_text == 'plain.txt', 'working directory is the base outside Git')
+  vim.fs.root = function() return '/' end
+  require('filess.clipboard').copy(ex)
+  check(copied_system_text == plain:sub(2) .. '/plain.txt',
+    'filesystem root produces a relative path without dropping a character')
+  close(ex)
+  vim.fs.root = original_fs_root
+  vim.fn.chdir(original_cwd)
+end
+
 -- ciw rename keeps the line identity ----------------------------------------
 section('ciw rename preserves path id')
 do

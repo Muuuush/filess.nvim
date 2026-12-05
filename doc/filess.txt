@@ -137,14 +137,16 @@ A cut that is never pasted becomes a deletion when `=` is used, matching
 mini.files' cut semantics. Source files stay on disk until synchronization.
 
 System clipboard paths ~
-Cut and copy also write the operated entries' absolute paths to the `+`
-register, one per line. This includes `dd`, `yy`, visual `d`/`y`, and the
-right-click Cut/Copy actions. In incremental mode, the system clipboard holds
-the latest operation's paths while the filess clipboard accumulates entries.
-Clearing the filess clipboard does not clear the system clipboard. Only
-existing paths are exported; new entries must be synchronized first. A working
-Neovim clipboard provider is required. Use `"+p` to paste the text elsewhere
-(or `p` with `clipboard=unnamedplus`). The `+` register stores path text, not
+Cut and copy write the operated entries' paths to the `+` register, one
+per line. Paths inside the Git repository containing Neovim's current working
+directory are relative to its root. Outside paths stay absolute. Without a
+Git repository, the working directory is the base. This includes `dd`,
+`yy`, visual `d`/`y`, and right-click Cut/Copy. In incremental mode, the
+system clipboard holds the latest operation's paths while filess accumulates
+entries. Clearing filess does not clear the system clipboard. Only existing
+paths are exported; new entries must be synchronized first. A working
+clipboard provider is required. Use `"+p` to paste the text elsewhere (or
+`p` with `clipboard=unnamedplus`). The `+` register stores path text, not
 file operations.
 
 ==============================================================================

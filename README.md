@@ -175,12 +175,14 @@ until synchronization.
 
 ## System clipboard paths
 
-Cut and copy also write the operated entries' absolute paths to the `+`
-register, one path per line. This includes `dd`, `yy`, visual-mode `d`/`y`,
-and the right-click Cut/Copy actions. With incremental mode enabled, the
-system clipboard gets the latest operation's paths, while the filess clipboard
-continues accumulating file entries. Clearing filess's clipboard does not
-clear the system clipboard.
+Cut and copy write the operated entries' paths to the `+` register, one
+per line. Paths inside the Git repository containing Neovim's current working
+directory are relative to that repository root. If the working directory is
+not in a Git repository, it is the base instead. Paths outside that base stay
+absolute. This includes `dd`, `yy`, visual-mode `d`/`y`, and the right-click
+Cut/Copy actions. With incremental mode enabled, the system clipboard gets the
+latest operation's paths, while the filess clipboard continues accumulating
+file entries. Clearing filess's clipboard does not clear the system clipboard.
 
 Only paths that currently exist on disk are exported; new entries must be
 synchronized first. Export requires a working Neovim clipboard provider.

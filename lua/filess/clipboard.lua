@@ -105,11 +105,19 @@ end
 local function sync_system_clipboard(items)
   if vim.fn.has('clipboard') == 0 then return end
   local path_index = require('filess.path_index')
+  local cwd = util.norm(vim.fn.getcwd())
+  local project_root = util.norm(vim.fs.root(cwd, '.git') or cwd)
   local paths, seen = {}, {}
   for _, item in ipairs(items) do
     local path = item.meta.path_id and path_index.get(item.meta.path_id)
     if path ~= nil and util.exists(path) and not seen[path] then
-      table.insert(paths, path)
+      local exported = path
+      if path == project_root then
+        exported = '.'
+      elseif util.is_under(project_root, path) then
+        exported = path:sub(project_root == '/' and 2 or #project_root + 2)
+      end
+      table.insert(paths, exported)
       seen[path] = true
     end
   end
