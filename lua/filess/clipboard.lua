@@ -12,6 +12,10 @@ local clear_entries_impl
 local function ensure(explorer)
   explorer.clipboard = explorer.clipboard or {}
   explorer.clipboard.entries = explorer.clipboard.entries or {}
+  -- Cuts that were removed from the clipboard stay here while their pending
+  -- move/delete still exists. This keeps clipboard replacement independent
+  -- from the pending file-system changes.
+  explorer.clipboard.pending_cuts = explorer.clipboard.pending_cuts or {}
   explorer.clipboard.copy_targets = explorer.clipboard.copy_targets or {}
   if explorer.clipboard.incremental == nil then
     local configured = explorer.opts and explorer.opts.options
@@ -42,6 +46,22 @@ local function find_entry(explorer, path_id, op)
   return nil, nil
 end
 
+local function find_pending_cut(explorer, path_id)
+  local clipboard = ensure(explorer)
+  for index, entry in ipairs(clipboard.pending_cuts) do
+    if entry.path_id == path_id then return entry, index end
+  end
+  return nil, nil
+end
+
+local function detach_cut(clipboard, entry)
+  if entry.op ~= 'cut' then return end
+  for _, candidate in ipairs(clipboard.pending_cuts) do
+    if candidate == entry then return end
+  end
+  table.insert(clipboard.pending_cuts, entry)
+end
+
 local function add_entries(explorer, items, op)
   local clipboard = ensure(explorer)
   local candidates = {}
@@ -64,22 +84,41 @@ local function add_entries(explorer, items, op)
       local _, copy_index = find_entry(explorer, meta.path_id, 'copy')
       if copy_index ~= nil then table.remove(clipboard.entries, copy_index) end
     end
-    if find_entry(explorer, meta.path_id, op == 'cut' and 'cut' or nil) == nil then
-      local entry = {
-        op = op,
-        path_id = meta.path_id,
-        path = meta.path,
-        name = meta.name,
-        is_dir = meta.is_dir,
-        is_link = meta.is_link,
-        line = item.line,
-        source_buf = item.view.buf,
-        source_dir = item.view.path,
-        batch = batch,
-      }
-      if op == 'cut' then entry.pasted = false end
-      table.insert(clipboard.entries, entry)
-      added = added + 1
+    local existing = find_entry(explorer, meta.path_id, op == 'cut' and 'cut' or nil)
+    if existing == nil then
+      local pending_cut, pending_index
+      if op == 'cut' then pending_cut, pending_index = find_pending_cut(explorer, meta.path_id) end
+      if pending_cut ~= nil then
+        -- Re-cut a file whose pending cut was detached from the clipboard.
+        -- Reuse the entry so an already pasted target stays a move.
+        table.remove(clipboard.pending_cuts, pending_index)
+        pending_cut.path = meta.path
+        pending_cut.name = meta.name
+        pending_cut.is_dir = meta.is_dir
+        pending_cut.is_link = meta.is_link
+        pending_cut.line = item.line
+        pending_cut.source_buf = item.view.buf
+        pending_cut.source_dir = item.view.path
+        pending_cut.batch = batch
+        table.insert(clipboard.entries, pending_cut)
+        added = added + 1
+      else
+        local entry = {
+          op = op,
+          path_id = meta.path_id,
+          path = meta.path,
+          name = meta.name,
+          is_dir = meta.is_dir,
+          is_link = meta.is_link,
+          line = item.line,
+          source_buf = item.view.buf,
+          source_dir = item.view.path,
+          batch = batch,
+        }
+        if op == 'cut' then entry.pasted = false end
+        table.insert(clipboard.entries, entry)
+        added = added + 1
+      end
     end
   end
   if added > 0 then clipboard.batch_seq = batch end
@@ -380,11 +419,9 @@ remove_entry_impl = function(explorer, index)
   if entry == nil then return false end
 
   if entry.op == 'cut' then
-    if not restore_source(explorer, entry) then
-      util.notify('filess: cannot restore source line for ' .. tostring(entry.path), vim.log.levels.ERROR)
-      return false
-    end
-    remove_target_line(explorer, entry)
+    -- Removing a cut from the clipboard only forgets the clipboard item. Its
+    -- move/delete remains pending until the user reverts the pending action.
+    detach_cut(clipboard, entry)
   end
   table.remove(clipboard.entries, index)
   return true
@@ -393,15 +430,7 @@ end
 clear_entries_impl = function(explorer)
   local clipboard = ensure(explorer)
   for index = #clipboard.entries, 1, -1 do
-    local entry = clipboard.entries[index]
-    -- A missing source view only means the cut is cancelled; dropping the
-    -- entry is still safe because the source file was never removed.
-    if not remove_entry_impl(explorer, index) then
-      if entry.op == 'cut' and entry.pasted then
-        pcall(remove_target_line, explorer, entry)
-      end
-      table.remove(clipboard.entries, index)
-    end
+    remove_entry_impl(explorer, index)
   end
 end
 
@@ -415,24 +444,16 @@ local function trim_to_latest_batch(explorer)
   if latest < 0 then return end
   for index = #clipboard.entries, 1, -1 do
     if (clipboard.entries[index].batch or 0) < latest then
-      local entry = clipboard.entries[index]
-      if not remove_entry_impl(explorer, index) then
-        if entry.op == 'cut' and entry.pasted then
-          pcall(remove_target_line, explorer, entry)
-        end
-        table.remove(clipboard.entries, index)
-      end
+      remove_entry_impl(explorer, index)
     end
   end
 end
 
-M.reconcile = function(explorer)
-  if explorer == nil then return end
-  local clipboard = ensure(explorer)
+local function reconcile_entries(explorer, entries)
   local path_index = require('filess.path_index')
   local changed = false
-  for index = #clipboard.entries, 1, -1 do
-    local entry = clipboard.entries[index]
+  for index = #entries, 1, -1 do
+    local entry = entries[index]
     local current_path = path_index.get(entry.path_id)
     if current_path ~= nil and current_path ~= entry.path then
       entry.path = current_path
@@ -449,6 +470,14 @@ M.reconcile = function(explorer)
       end
     end
   end
+  return changed
+end
+
+M.reconcile = function(explorer)
+  if explorer == nil then return end
+  local clipboard = ensure(explorer)
+  local changed = reconcile_entries(explorer, clipboard.entries)
+  if reconcile_entries(explorer, clipboard.pending_cuts) then changed = true end
   if changed then
     refresh_status(explorer)
     refresh_decor(explorer)
@@ -461,8 +490,44 @@ M.clear_cut = function(explorer)
   for index = #clipboard.entries, 1, -1 do
     if clipboard.entries[index].op == 'cut' then table.remove(clipboard.entries, index) end
   end
+  for index = #clipboard.pending_cuts, 1, -1 do table.remove(clipboard.pending_cuts, index) end
   refresh_status(explorer)
   refresh_decor(explorer)
+end
+
+M.get_cut_entries = function(explorer)
+  local res = {}
+  if explorer == nil then return res end
+  local clipboard = ensure(explorer)
+  for _, entry in ipairs(clipboard.entries) do
+    if entry.op == 'cut' then table.insert(res, entry) end
+  end
+  vim.list_extend(res, clipboard.pending_cuts)
+  return res
+end
+
+M.cancel_cut = function(explorer, path)
+  explorer = explorer or state.active()
+  if explorer == nil or path == nil then return false end
+  local clipboard = ensure(explorer)
+  local target = util.norm(path)
+  local lists = { clipboard.entries, clipboard.pending_cuts }
+  for _, list in ipairs(lists) do
+    for index = #list, 1, -1 do
+      local entry = list[index]
+      if entry.op == 'cut' and entry.path ~= nil and util.norm(entry.path) == target then
+        if not restore_source(explorer, entry) then
+          util.notify('filess: cannot restore source line for ' .. tostring(entry.path), vim.log.levels.WARN)
+        end
+        remove_target_line(explorer, entry)
+        table.remove(list, index)
+        refresh_status(explorer)
+        refresh_decor(explorer)
+        return true
+      end
+    end
+  end
+  return false
 end
 
 M.remove_entry = function(explorer, index)

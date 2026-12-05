@@ -137,20 +137,27 @@ stay visible with a highlight and are tracked in the status window. `p` pastes
 all available entries into the focused directory.
 
 The status window also lists pending file changes: creates, renames, moves,
-copies, and deletes that will run on `=`.
+copies, and deletes that will run on `=`. Pending changes use the aligned
+prefixes `NEW`, `RE`, `CP`, `MV`, and `DEL`.
 
 - `+` toggles incremental mode (default off). On: entries accumulate across
   directories. Off: each cut/copy replaces the previous batch.
-- `-` clears the clipboard.
+- `-` clears the clipboard entries. Pending file changes stay until they are
+  reverted or synchronized.
 - `_` reverts the pending change under the cursor, in the explorer or the
   status window.
 - The window opens automatically for clipboard entries and pending edits.
   Closing it with `q`/`<Esc>` keeps it hidden until the next clipboard change
   or `:FilessStatus`.
 - Clicking a clipboard entry removes it; clicking a pending change reverts it.
+  Removing a cut from the clipboard only forgets the clipboard item; its
+  pending move or delete remains.
 - In the window: `d` removes the clipboard entry or reverts the pending change
   under the cursor, `D` clears with confirmation, `q` or `<Esc>` closes it.
 - Pending changes with two paths use two lines.
+- In the explorer, copy/move targets use their operation color. Copy/move
+  sources use a faint source highlight; a cut which will be deleted uses the
+  delete color.
 - Paths are relative to the project root (Git root, otherwise the working
   directory); paths outside stay absolute. Long paths are left-truncated with
   `…`, unless `wrap` is enabled in the status window.

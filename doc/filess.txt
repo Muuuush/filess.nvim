@@ -114,16 +114,18 @@ the entry.
                                                  *filess-status* *filess-clipboard*
 Clipboard and status window ~
 `dd` marks the current line as cut without removing it from the buffer. The
-line stays visible with a cut highlight and is listed in the status window
+line stays visible with a pending highlight and is listed in the status window
 together with reusable copies.
 
 The status window also lists pending file changes: creates, renames, moves,
-copies, and deletes that will run on synchronization.
+copies, and deletes that will run on synchronization. The aligned prefixes are
+`NEW`, `RE`, `CP`, `MV`, and `DEL`.
 
 - `+` toggles incremental mode. It starts disabled. Enabled: cut/copy entries
   accumulate across directories. Disabled: each cut/copy operation replaces
   the previous batch, so only the latest selection is kept.
-- `-` clears every entry immediately.
+- `-` clears clipboard entries immediately. Pending file changes remain until
+  they are reverted or synchronized.
 - `_` reverts the pending change under the cursor, in the explorer or the
   status window.
 - The window opens automatically for clipboard entries and pending edits,
@@ -132,9 +134,13 @@ copies, and deletes that will run on synchronization.
 - Clicking a clipboard entry removes it; clicking a pending change reverts it.
 - Pending changes with two paths use two lines.
 - A cut stays visible and tracked until synchronization.
-- Removing a pending cut clears the marker and removes the pasted target; the
-  source line is already present.
+- Removing a cut from the clipboard only forgets the clipboard item; its
+  pending move or delete remains pending. Revert the pending change to restore
+  the source and remove any pasted target.
 - Removing a copy forgets the clipboard entry; the source is untouched.
+- In the explorer, copy/move targets use their operation highlight. Copy/move
+  sources use a faint `FilessPendingSource` highlight; a cut which will be
+  deleted uses `FilessStatusDelete`.
 - The clipboard is scoped to the current explorer session.
 - Window paths are relative to the project root (the Git root, otherwise the
   current working directory); paths outside it stay absolute.

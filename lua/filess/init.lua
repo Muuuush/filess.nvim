@@ -27,6 +27,8 @@ local highlights = {
   FilessStatusDelete = { link = 'DiffDelete' },
   FilessStatusChange = { link = 'DiffChange' },
   FilessStatusCopy = { link = 'DiffText' },
+  FilessStatusMove = { link = 'DiagnosticWarn' },
+  FilessPendingSource = { link = 'Comment' },
 }
 
 local function define_highlights()

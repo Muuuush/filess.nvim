@@ -1,19 +1,25 @@
 local state = require('filess.state')
 local icons = require('filess.icons')
+local util = require('filess.util')
 
 local M = {}
 
 local ns_sign = vim.api.nvim_create_namespace('filess_sign')
 local ns_line = vim.api.nvim_create_namespace('filess_line')
 
-local function clipboard_path_ids(explorer, op)
+local function clipboard_path_ids(explorer)
   local res = {}
   local clipboard = explorer.clipboard
   if clipboard == nil then return res end
   for _, entry in ipairs(clipboard.entries or {}) do
-    if entry.op == op and entry.path_id ~= nil then res[entry.path_id] = true end
+    if entry.path_id ~= nil then res[entry.path_id] = true end
   end
   return res
+end
+
+local function line_path(view, meta)
+  if meta == nil or meta.name == nil then return nil end
+  return util.norm(util.join(view.path, meta.name))
 end
 
 M.setup_window = function(win)
@@ -35,14 +41,21 @@ M.refresh = function(explorer, view)
   end
 
   local selected = explorer.selection or {}
-  local cut = clipboard_path_ids(explorer, 'cut')
-  local copied = clipboard_path_ids(explorer, 'copy')
+  local clipboard_ids = clipboard_path_ids(explorer)
+  local pending = { source = {}, target = {} }
+  local ok_sync, sync = pcall(require, 'filess.sync')
+  if ok_sync then
+    local ok_pending, result = pcall(sync.pending_line_highlights, explorer)
+    if ok_pending then pending = result end
+  end
+  -- sync.compute() refreshes view.meta for every view, so read it afterwards.
+  local meta_by_line = view.meta or {}
 
   pcall(vim.api.nvim_buf_clear_namespace, view.buf, ns_sign, 0, -1)
   pcall(vim.api.nvim_buf_clear_namespace, view.buf, ns_line, 0, -1)
 
   local show_icons = not (explorer.opts ~= nil and explorer.opts.content ~= nil and explorer.opts.content.icons == false)
-  for lnum, meta in ipairs(view.meta) do
+  for lnum, meta in ipairs(meta_by_line) do
     local icon, hl = meta.icon, meta.icon_hl
     if meta.is_blank then icon, hl = icons.new() end
     if not show_icons then icon, hl = nil, nil end
@@ -56,12 +69,16 @@ M.refresh = function(explorer, view)
     end
 
     local line_hl
+    local full = line_path(view, meta)
     if meta.path_id ~= nil and selected[meta.path_id] then
       line_hl = 'FilessSelected'
-    elseif meta.path_id ~= nil and cut[meta.path_id] then
-      line_hl = 'FilessCut'
-    elseif meta.path_id ~= nil and copied[meta.path_id] then
-      line_hl = 'FilessCopied'
+    elseif full ~= nil and pending.target[full] then
+      line_hl = pending.target[full]
+    elseif full ~= nil and pending.source[full] then
+      line_hl = pending.source[full]
+    elseif meta.path_id ~= nil and clipboard_ids[meta.path_id] then
+      -- Reusable copy source (or a cut before its pending action is visible).
+      line_hl = 'FilessPendingSource'
     end
     if line_hl ~= nil then
       pcall(vim.api.nvim_buf_set_extmark, view.buf, ns_line, lnum - 1, 0, {

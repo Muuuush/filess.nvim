@@ -62,34 +62,49 @@ local function entry_label(entry)
   return '[copy]'
 end
 
+local action_prefixes = {
+  create = 'NEW',
+  delete = 'DEL',
+  copy = 'CP',
+  move = 'MV',
+  rename = 'RE',
+}
+local prefix_width = 3
+
 local function action_highlight(action)
   if action.action == 'create' then return 'FilessStatusCreate' end
   if action.action == 'delete' then return 'FilessStatusDelete' end
   if action.action == 'copy' then return 'FilessStatusCopy' end
+  if action.action == 'move' then return 'FilessStatusMove' end
   return 'FilessStatusChange'
 end
 
+local function action_prefix(action)
+  local keyword = action_prefixes[action.action] or action.action:upper():sub(1, prefix_width)
+  return string.format('%-' .. prefix_width .. 's ', keyword)
+end
+
 local function action_lines(action, root, text_width)
-  local keyword = action.action:upper()
+  local prefix = action_prefix(action)
   local hl = action_highlight(action)
   local result = {}
 
-  local function add_path(prefix, path)
+  local function add_path(prefix_text, path)
     local shown = path and util.relative_path(path, root) or '?'
     if text_width ~= nil then
-      local available = text_width - vim.fn.strdisplaywidth(prefix)
+      local available = text_width - vim.fn.strdisplaywidth(prefix_text)
       shown = util.truncate_left(shown, math.max(0, available))
     end
-    table.insert(result, prefix .. shown)
+    table.insert(result, prefix_text .. shown)
   end
 
   if action.action == 'create' then
-    add_path(keyword .. ' ', action.to)
+    add_path(prefix, action.to)
   elseif action.to == nil then
-    add_path(keyword .. ' ', action.from)
+    add_path(prefix, action.from)
   else
-    add_path(keyword .. ' ', action.from)
-    add_path('  -> ', action.to)
+    add_path(prefix, action.from)
+    add_path(string.rep(' ', prefix_width + 1) .. '-> ', action.to)
   end
 
   return result, hl
@@ -309,21 +324,8 @@ local function undo_create(explorer, action)
   return false
 end
 
-local function cut_entry_index(explorer, path)
-  if path == nil then return nil end
-  local entries = clipboard.get_entries(explorer)
-  for index, entry in ipairs(entries) do
-    if entry.op == 'cut' and entry.path ~= nil and util.norm(entry.path) == util.norm(path) then
-      return index
-    end
-  end
-  return nil
-end
-
 local function undo_delete(explorer, action)
-  local cut_index = cut_entry_index(explorer, action.from)
-  if cut_index ~= nil then
-    clipboard.remove_entry(explorer, cut_index)
+  if clipboard.cancel_cut(explorer, action.from) then
     M.refresh(explorer)
     return true
   end
@@ -384,9 +386,7 @@ local function undo_copy(explorer, action)
 end
 
 local function undo_move(explorer, action)
-  local cut_index = cut_entry_index(explorer, action.from)
-  if cut_index ~= nil then
-    clipboard.remove_entry(explorer, cut_index)
+  if clipboard.cancel_cut(explorer, action.from) then
     M.refresh(explorer)
     return true
   end
@@ -445,9 +445,7 @@ local function undo_buffer_pending(explorer)
     end
   end
 
-  local cut_index = cut_entry_index(explorer, path_index.get(meta.path_id))
-  if cut_index ~= nil then
-    clipboard.remove_entry(explorer, cut_index)
+  if clipboard.cancel_cut(explorer, path_index.get(meta.path_id)) then
     util.notify('filess: reverted cut')
     return true
   end
