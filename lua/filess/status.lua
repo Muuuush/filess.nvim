@@ -4,6 +4,7 @@ local icons = require('filess.icons')
 local clipboard = require('filess.clipboard')
 local path_index = require('filess.path_index')
 local view_mod = require('filess.view')
+local line_index = require('filess.line_index')
 
 local M = {}
 
@@ -344,6 +345,18 @@ end
 local function undo_copy(explorer, action)
   local view = view_for_dir(explorer, action.dir)
   if view == nil then return false end
+
+  if action.copy_instance ~= nil then
+    local lnum = line_index.get_instance(view.buf, action.copy_instance)
+    if lnum ~= nil then
+      view_mod.delete_lines(explorer, view, { lnum })
+      view_mod.decorate(explorer, view)
+      local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
+      if ok_explorer then explorer_mod.update_preview(explorer) end
+      M.refresh(explorer)
+      return true
+    end
+  end
 
   local source_id = path_index.add(action.from)
   local target = util.norm(action.to)

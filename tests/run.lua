@@ -274,6 +274,8 @@ do
   local dst = current_view(ex)
   local dst_lines = vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false)
   check(#dst_lines == 2, 'two lines pasted into target directory')
+  local dst_win = ex.win_by_depth[ex.depth_focus]
+  check(vim.fn.getwininfo(dst_win)[1].topline == 1, 'pasted window starts at the first line')
   local line_index = require('filess.line_index')
   local dst_ids = {}
   for index = 1, #dst_lines do
@@ -906,6 +908,89 @@ do
   status.click(ex)
   vim.fn.getmousepos = old_getmousepos
   check(#clipboard.get_entries(ex) == 0, 'status click removes a clipboard entry')
+  close(ex)
+end
+
+-- Copy targets stay separate from source renames ------------------------------
+section('copy target tracking')
+do
+  local root = new_root('copytrack')
+  write_file(root .. '/a.txt', 'a')
+  vim.fn.mkdir(root .. '/dst', 'p')
+  local ex = open(root)
+  local clipboard = require('filess.clipboard')
+  local status = require('filess.status')
+
+  select_name(ex, 'a.txt')
+  clipboard.copy(ex)
+  go_in(ex, 'dst')
+  clipboard.paste(ex)
+  require('filess.explorer').set_depth(ex, 1, { focus = true })
+
+  local view = ex.views[root]
+  local a_lnum = line_of(view, 'a.txt')
+  vim.api.nvim_buf_set_text(view.buf, a_lnum - 1, 0, a_lnum - 1, 1, { 'A' })
+  require('filess.view').refresh_meta(ex, view)
+  status.on_edit(ex)
+
+  local actions = require('filess.sync').compute(ex)
+  local copy_action, has_rename = nil, false
+  for _, action in ipairs(actions) do
+    if action.action == 'copy' then copy_action = action end
+    if action.action == 'rename' then has_rename = true end
+  end
+  check(copy_action ~= nil and has_rename, 'copy and source rename stay separate')
+  check(copy_action ~= nil and util.norm(copy_action.from) == util.norm(root .. '/a.txt'),
+    'copy keeps its original source path')
+  check(copy_action ~= nil and util.norm(copy_action.to) == util.norm(root .. '/dst/a.txt'),
+    'copy target path is preserved')
+
+  local copy_row
+  for index, line in ipairs(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)) do
+    if line:find('COPY', 1, true) then copy_row = index end
+  end
+  vim.api.nvim_set_current_win(ex.status.win)
+  vim.api.nvim_win_set_cursor(ex.status.win, { copy_row + 1, 0 })
+  status.undo_pending(ex)
+
+  local dst = ex.views[root .. '/dst']
+  check(not vim.tbl_contains(vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false), 'a.txt'),
+    'undo copy removes the copied target')
+  check(vim.api.nvim_buf_get_lines(view.buf, a_lnum - 1, a_lnum, false)[1] == 'A.txt',
+    'undo copy keeps the source rename')
+  local has_copy_after = false
+  for _, action in ipairs(require('filess.sync').compute(ex)) do
+    if action.action == 'copy' then has_copy_after = true end
+  end
+  check(not has_copy_after, 'undo copy clears the pending copy action')
+  close(ex)
+end
+
+-- Copy then rename source syncs correctly -------------------------------------
+section('copy and source rename sync')
+do
+  local root = new_root('copytracksync')
+  write_file(root .. '/a.txt', 'a')
+  vim.fn.mkdir(root .. '/dst', 'p')
+  local ex = open(root)
+  select_name(ex, 'a.txt')
+  require('filess.clipboard').copy(ex)
+  go_in(ex, 'dst')
+  require('filess.clipboard').paste(ex)
+  require('filess.explorer').set_depth(ex, 1, { focus = true })
+
+  local view = ex.views[root]
+  local a_lnum = line_of(view, 'a.txt')
+  vim.api.nvim_buf_set_text(view.buf, a_lnum - 1, 0, a_lnum - 1, 1, { 'A' })
+  require('filess.view').refresh_meta(ex, view)
+  require('filess.status').on_edit(ex)
+
+  local ok = sync_with_answer(1, ex)
+  check(ok == true, 'copy and rename sync applied')
+  check(util.exists(root .. '/A.txt'), 'renamed source exists')
+  check(not util.exists(root .. '/a.txt'), 'old source removed')
+  check(util.exists(root .. '/dst/a.txt'), 'copy target exists')
+  check(table.concat(vim.fn.readfile(root .. '/dst/a.txt'), '\n') == 'a', 'copy content preserved')
   close(ex)
 end
 

@@ -23,6 +23,13 @@ M.compute = function(explorer)
   local create_list, raw_copy, delete_map = {}, {}, {}
   local seen_create, seen_copy = {}, {}
   local cut_source_dirs = {}
+  local copy_target_actions = {}
+
+  local ok_clipboard, clipboard_mod = pcall(require, 'filess.clipboard')
+  local copy_targets = {}
+  if ok_clipboard and clipboard_mod.get_copy_targets ~= nil then
+    copy_targets = clipboard_mod.get_copy_targets(explorer)
+  end
 
   -- Cuts are markers: the source line stays visible in its buffer. At sync a
   -- cut source behaves as removed, so a pasted target turns into a move and
@@ -49,8 +56,23 @@ M.compute = function(explorer)
           meta = { path_id = nil, name = line, is_blank = util.trim(line) == '' }
         end
         local is_cut_source = meta.path_id ~= nil and cut_source_dirs[meta.path_id] == norm_dir
+        local copy_target = meta.instance_id and copy_targets[meta.instance_id] or nil
 
-        if not meta.is_blank and not is_cut_source then
+        if copy_target ~= nil and not is_cut_source then
+          local name_to = meta.name
+          local to = util.join(dir_path, name_to)
+          if util.ends_with_slash(name_to) then to = to .. '/' end
+          if copy_target.source_path ~= nil and util.norm(copy_target.source_path) ~= util.norm(to) then
+            table.insert(copy_target_actions, {
+              action = 'copy',
+              dir = dir_path,
+              from = util.norm(copy_target.source_path),
+              to = to,
+              fs_type = copy_target.is_dir and 'directory' or 'file',
+              copy_instance = meta.instance_id,
+            })
+          end
+        elseif not meta.is_blank and not is_cut_source then
           local id, name = meta.path_id, meta.name
           local name_to = name
           local to = util.join(dir_path, name_to)
@@ -116,6 +138,32 @@ M.compute = function(explorer)
     end
   end
 
+  for _, action in ipairs(copy_target_actions) do
+    table.insert(copy, action)
+  end
+
+  -- A copy must run before a move/rename that consumes its source.
+  local before_moves, kept_copy = {}, {}
+  for _, action in ipairs(copy) do
+    local source_moves = false
+    for _, candidate in ipairs(move) do
+      if candidate.from == action.from or util.is_under(candidate.from, action.from) then
+        source_moves = true
+        break
+      end
+    end
+    if not source_moves then
+      for _, candidate in ipairs(rename) do
+        if candidate.from == action.from or util.is_under(candidate.from, action.from) then
+          source_moves = true
+          break
+        end
+      end
+    end
+    table.insert(source_moves and before_moves or kept_copy, action)
+  end
+  copy = kept_copy
+
   -- A deleted directory already removes its descendants. Deduplicate so a
   -- child line deleted in another column does not produce a second failing
   -- delete action.
@@ -161,6 +209,7 @@ M.compute = function(explorer)
   end
 
   local res = {}
+  vim.list_extend(res, before_moves)
   vim.list_extend(res, before_delete)
   vim.list_extend(res, delete)
   vim.list_extend(res, after_delete)

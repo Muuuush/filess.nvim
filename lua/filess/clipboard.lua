@@ -12,6 +12,7 @@ local clear_entries_impl
 local function ensure(explorer)
   explorer.clipboard = explorer.clipboard or {}
   explorer.clipboard.entries = explorer.clipboard.entries or {}
+  explorer.clipboard.copy_targets = explorer.clipboard.copy_targets or {}
   if explorer.clipboard.incremental == nil then
     local configured = explorer.opts and explorer.opts.options
       and explorer.opts.options.incremental_clipboard
@@ -218,12 +219,13 @@ M.paste = function(explorer)
   local view = target_view(explorer)
   if view == nil then return end
 
-  local lines, line_paths, inserted_cuts, returned_cuts = {}, {}, {}, {}
+  local lines, line_paths, inserted_cuts, inserted_copies, returned_cuts = {}, {}, {}, {}, {}
   for _, entry in ipairs(clipboard.entries) do
     if entry.op == 'copy' then
       table.insert(lines, entry.line)
       table.insert(line_paths, entry.path_id)
       table.insert(inserted_cuts, false)
+      table.insert(inserted_copies, entry)
     elseif entry.op == 'cut' and not entry.pasted then
       if view.path == entry.source_dir then
         -- The source line never left the buffer. Pasting back into the same
@@ -236,6 +238,7 @@ M.paste = function(explorer)
         entry.target_buf = view.buf
         entry.target_dir = view.path
         table.insert(inserted_cuts, entry)
+        table.insert(inserted_copies, false)
       end
     end
   end
@@ -298,6 +301,14 @@ M.paste = function(explorer)
     local entry = inserted_cuts[index]
     if entry then
       entry.target_instance = instance
+    end
+    local copy_entry = inserted_copies[index]
+    if copy_entry and instance ~= nil then
+      clipboard.copy_targets[instance] = {
+        source_path = copy_entry.path,
+        is_dir = copy_entry.is_dir,
+        view = view,
+      }
     end
   end
 
@@ -506,6 +517,25 @@ end
 M.get_entries = function(explorer)
   if explorer == nil then return {} end
   return ensure(explorer).entries
+end
+
+M.prune_copy_targets = function(explorer)
+  local clipboard = ensure(explorer)
+  for instance, target in pairs(clipboard.copy_targets) do
+    local view = target.view
+    local keep = view ~= nil and view_mod.is_valid_buf(view.buf)
+      and explorer.views[view.path] == view
+    if keep then
+      keep = line_index.get_instance(view.buf, instance) ~= nil
+    end
+    if not keep then clipboard.copy_targets[instance] = nil end
+  end
+  return clipboard.copy_targets
+end
+
+M.get_copy_targets = function(explorer)
+  if explorer == nil then return {} end
+  return M.prune_copy_targets(explorer)
 end
 
 return M

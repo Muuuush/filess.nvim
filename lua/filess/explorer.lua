@@ -476,6 +476,17 @@ M.update_window_heights = function(explorer, changed_path)
           config.row, config.height = tabline, height
           pcall(vim.api.nvim_win_set_config, win, config)
         end
+
+        -- Growing a window while the cursor is on the last line can leave
+        -- topline beyond the valid range, exposing blank rows until a scroll.
+        local line_count = vim.api.nvim_buf_line_count(view.buf)
+        local max_topline = math.max(1, line_count - height + 1)
+        local info = vim.fn.getwininfo(win)[1]
+        if info ~= nil and info.topline > max_topline then
+          vim.api.nvim_win_call(win, function()
+            vim.fn.winrestview({ topline = max_topline })
+          end)
+        end
       end
     end
   end
