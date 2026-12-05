@@ -27,12 +27,39 @@ With `lazy.nvim`:
 
 ```lua
 {
-  'you/filess.nvim',
+  'Muuuush/filess.nvim',
   config = function()
     require('filess').setup()
   end,
 }
 ```
+
+With Neovim's native package manager (Neovim 0.10+):
+
+```sh
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/plugins/start"
+git clone https://github.com/Muuuush/filess.nvim.git \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/plugins/start/filess.nvim"
+```
+
+Then add the setup call to `init.lua`:
+
+```lua
+require('filess').setup()
+```
+
+To keep the plugin lazy-loaded, clone it under `pack/plugins/opt` instead and
+load it with `:packadd filess.nvim` (or `vim.cmd.packadd('filess.nvim')`)
+before calling `setup()`:
+
+```sh
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/plugins/opt"
+git clone https://github.com/Muuuush/filess.nvim.git \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/plugins/opt/filess.nvim"
+```
+
+On Windows, use `%LOCALAPPDATA%\nvim-data\site\pack\plugins\start` (or `opt`)
+as the target directory.
 
 ## Setup
 
@@ -40,10 +67,10 @@ With `lazy.nvim`:
 require('filess').setup({
   windows = {
     preview = true,
-    width_focus = 30,
+    width_focus = 40,
     width_nofocus = 15,
     width_preview = 25,
-    width_clipboard = 50,
+    width_clipboard = 30,
     max_number = math.huge,
     border = 'rounded',
   },
@@ -161,6 +188,9 @@ Other behavior:
   source line was already there and is not recreated
 - Copy entries remain reusable until manually removed
 - The clipboard is scoped to the current explorer session
+- Panel paths are shown relative to the project root (the Git root, otherwise
+  the current working directory); paths outside it stay absolute
+- Long paths are truncated on the left with `…`, keeping the file name visible
 - The panel opens in the top-right without stealing focus, sits below the
   explorer/preview windows, sizes its height to the entries, and shows file icons
 - Configure its width and border with `windows.width_clipboard` and

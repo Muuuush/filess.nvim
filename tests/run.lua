@@ -104,8 +104,8 @@ vim.o.lines = 40
 section('config defaults')
 do
   local config = require('filess.config')
-  check(config.defaults.windows.width_focus == 30, 'focused column default width is 30')
-  check(config.defaults.windows.width_clipboard == 50, 'clipboard width lives under windows')
+  check(config.defaults.windows.width_focus == 40, 'focused column default width is 40')
+  check(config.defaults.windows.width_clipboard == 30, 'clipboard width defaults to 30')
   check(config.defaults.mappings.toggle_clipboard == '+', 'clipboard toggle defaults to +')
   check(config.defaults.mappings.clear_clipboard == '-', 'clipboard clear defaults to -')
   check(config.defaults.options.incremental_clipboard == false, 'incremental clipboard defaults to off')
@@ -338,6 +338,8 @@ do
   local project = new_root('project-paths')
   vim.fn.mkdir(project .. '/.git', 'p')
   write_file(project .. '/src/main.lua', 'return true')
+  local long_name = 'very-long-file-name-that-does-not-fit-in-the-clipboard-panel.txt'
+  write_file(project .. '/src/' .. long_name, 'long')
   write_file(project .. '-other/outside.lua', 'return false')
   vim.fn.chdir(project .. '/src')
 
@@ -345,6 +347,18 @@ do
   select_name(ex, 'main.lua')
   require('filess.clipboard').copy(ex)
   check(copied_system_text == 'src/main.lua', 'Git project path is relative to repository root')
+  local panel_line = vim.api.nvim_buf_get_lines(ex.clipboard.panel.buf, 0, -1, false)[1]
+  check(panel_line == '[copy] src/main.lua', 'panel shows the project-relative path')
+
+  select_name(ex, long_name)
+  require('filess.clipboard').copy(ex)
+  panel_line = vim.api.nvim_buf_get_lines(ex.clipboard.panel.buf, 0, -1, false)[1]
+  check(panel_line:find('…', 1, true) ~= nil, 'narrow panel marks left truncation')
+  check(panel_line:sub(-9) == 'panel.txt', 'left truncation keeps the file name tail')
+  check(not panel_line:find('src/', 1, true), 'left truncation drops the leading path')
+  local textoff = vim.fn.getwininfo(ex.clipboard.panel.win)[1].textoff
+  check(vim.fn.strdisplaywidth(panel_line) <= 42 - textoff,
+    'truncated panel line fits the window')
   close(ex)
 
   ex = open(util.parent(project))

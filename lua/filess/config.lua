@@ -9,10 +9,10 @@ M.defaults = {
   windows = {
     max_number = math.huge,
     preview = true,
-    width_focus = 30,
+    width_focus = 40,
     width_nofocus = 15,
     width_preview = 25,
-    width_clipboard = 50,
+    width_clipboard = 30,
     border = 'rounded',
   },
   options = {
@@ -54,7 +54,7 @@ M.normalize = function(opts)
   config.windows.width_focus = math.max(8, config.windows.width_focus)
   config.windows.width_nofocus = math.max(6, config.windows.width_nofocus)
   config.windows.width_preview = math.max(8, config.windows.width_preview)
-  if type(config.windows.width_clipboard) ~= 'number' then config.windows.width_clipboard = 50 end
+  if type(config.windows.width_clipboard) ~= 'number' then config.windows.width_clipboard = 30 end
   config.windows.width_clipboard = math.max(20, math.floor(config.windows.width_clipboard))
   return config
 end

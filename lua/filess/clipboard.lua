@@ -102,22 +102,54 @@ local function notify_empty(what)
   util.notify('filess: nothing to ' .. what, vim.log.levels.WARN)
 end
 
+-- Project-relative display paths, shared by the system clipboard export and
+-- the clipboard panel. Paths outside the project stay absolute.
+local function project_root()
+  local cwd = util.norm(vim.fn.getcwd())
+  return util.norm(vim.fs.root(cwd, '.git') or cwd)
+end
+
+local function relative_path(path, root)
+  path = util.norm(path)
+  if path == nil then return nil end
+  if path == root then return '.' end
+  if util.is_under(root, path) then
+    return path:sub(root == '/' and 2 or #root + 2)
+  end
+  return path
+end
+
+-- Keep the right side of the path (usually the file name) and mark the cut
+-- with a leading ellipsis.
+local function truncate_left(text, width)
+  if text == nil then return nil end
+  if width <= 0 then return '' end
+  if vim.fn.strdisplaywidth(text) <= width then return text end
+
+  local marker = '…'
+  local available = width - vim.fn.strdisplaywidth(marker)
+  if available <= 0 then return marker end
+
+  local suffix, suffix_width = '', 0
+  for index = vim.fn.strchars(text) - 1, 0, -1 do
+    local char = vim.fn.strcharpart(text, index, 1)
+    local char_width = vim.fn.strdisplaywidth(char)
+    if suffix_width + char_width > available then break end
+    suffix = char .. suffix
+    suffix_width = suffix_width + char_width
+  end
+  return marker .. suffix
+end
+
 local function sync_system_clipboard(items)
   if vim.fn.has('clipboard') == 0 then return end
   local path_index = require('filess.path_index')
-  local cwd = util.norm(vim.fn.getcwd())
-  local project_root = util.norm(vim.fs.root(cwd, '.git') or cwd)
+  local root = project_root()
   local paths, seen = {}, {}
   for _, item in ipairs(items) do
     local path = item.meta.path_id and path_index.get(item.meta.path_id)
     if path ~= nil and util.exists(path) and not seen[path] then
-      local exported = path
-      if path == project_root then
-        exported = '.'
-      elseif util.is_under(project_root, path) then
-        exported = path:sub(project_root == '/' and 2 or #project_root + 2)
-      end
-      table.insert(paths, exported)
+      table.insert(paths, relative_path(path, root))
       seen[path] = true
     end
   end
@@ -526,8 +558,9 @@ end
 
 -- Clipboard panel -----------------------------------------------------------
 
-local function panel_lines(explorer)
+local function panel_lines(explorer, text_width)
   local clipboard = ensure(explorer)
+  local root = project_root()
   local lines = {}
   for _, entry in ipairs(clipboard.entries) do
     local label
@@ -537,7 +570,12 @@ local function panel_lines(explorer)
       label = '[copy]'
     end
     local path = entry.pasted and entry.target_dir or entry.path
-    table.insert(lines, string.format('%s %s', label, path or '?'))
+    local shown = path and relative_path(path, root) or '?'
+    if text_width ~= nil then
+      local available = text_width - vim.fn.strdisplaywidth(label) - 1
+      shown = truncate_left(shown, math.max(0, available))
+    end
+    table.insert(lines, string.format('%s %s', label, shown))
   end
   return lines
 end
@@ -560,7 +598,7 @@ local function panel_geometry(explorer, n_lines)
   max_height = math.max(1, max_height)
 
   local border = explorer.opts.windows.border == 'none' and 0 or 2
-  local width = explorer.opts.windows and explorer.opts.windows.width_clipboard or 50
+  local width = explorer.opts.windows and explorer.opts.windows.width_clipboard or 30
   width = math.max(1, math.min(width, vim.o.columns - border))
   local height = math.max(1, math.min(n_lines, max_height))
   local row = tabline
@@ -577,12 +615,27 @@ M.refresh_panel = function(explorer)
     close_panel_impl(explorer)
     return
   end
+
+  local show_icons = explorer.opts.content.icons ~= false
+  local window_ok = panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win)
+  if window_ok then
+    vim.wo[panel.win].signcolumn = show_icons and 'yes:1' or 'no'
+    vim.wo[panel.win].statuscolumn = show_icons and '%s' or ''
+  end
+
+  local geometry = panel_geometry(explorer, #clipboard.entries)
+  local text_width = geometry.width - (show_icons and 2 or 0)
+  if window_ok then
+    local info = vim.fn.getwininfo(panel.win)[1]
+    if info ~= nil then text_width = geometry.width - info.textoff end
+  end
+  text_width = math.max(1, text_width)
+
   vim.bo[panel.buf].modifiable = true
-  local lines = panel_lines(explorer)
+  local lines = panel_lines(explorer, text_width)
   vim.api.nvim_buf_set_lines(panel.buf, 0, -1, false, lines)
   vim.bo[panel.buf].modifiable = false
   vim.api.nvim_buf_clear_namespace(panel.buf, ns_panel, 0, -1)
-  local show_icons = explorer.opts.content.icons ~= false
   for index, entry in ipairs(clipboard.entries) do
     local hl = entry.op == 'cut' and 'FilessClipboardCut' or 'FilessClipboardCopy'
     local opts = {
@@ -598,15 +651,12 @@ M.refresh_panel = function(explorer)
     end
     pcall(vim.api.nvim_buf_set_extmark, panel.buf, ns_panel, index - 1, 0, opts)
   end
-  if panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win) then
-    local geometry = panel_geometry(explorer, #lines)
+  if window_ok then
     local config = vim.api.nvim_win_get_config(panel.win)
     config.title = { { panel_statusline(explorer), 'FilessTitle' } }
     config.row, config.col = geometry.row, geometry.col
     config.width, config.height = geometry.width, geometry.height
     config.border = explorer.opts.windows.border
-    vim.wo[panel.win].signcolumn = show_icons and 'yes:1' or 'no'
-    vim.wo[panel.win].statuscolumn = show_icons and '%s' or ''
     pcall(vim.api.nvim_win_set_config, panel.win, config)
   end
 end
@@ -661,8 +711,7 @@ open_panel = function(explorer)
     return
   end
 
-  local lines = panel_lines(explorer)
-  local geometry = panel_geometry(explorer, #lines)
+  local geometry = panel_geometry(explorer, #clipboard.entries)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_name(buf, string.format('filess-clipboard://%d', buf))
   vim.bo[buf].buftype = 'nofile'
