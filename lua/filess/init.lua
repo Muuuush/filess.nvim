@@ -13,6 +13,7 @@ local highlights = {
   FilessSignColumn = { link = 'SignColumn' },
   FilessCursorLineSign = { link = 'CursorLineSign' },
   FilessSelected = { link = 'Visual' },
+  FilessCut = { link = 'DiffDelete' },
   FilessCopied = { link = 'DiffAdd' },
   FilessFileIcon = { link = 'Normal' },
   FilessDirIcon = { link = 'Directory' },
@@ -41,7 +42,26 @@ M.setup = function(opts)
     if ok then statuscolumn.click(minwid, clicks, button, mods) end
   end
 
+  local ok_mouse, mouse = pcall(require, 'filess.mouse')
+  if ok_mouse then mouse.remove_native_menu() end
+
   local filess_group = vim.api.nvim_create_augroup('FilessGlobal', { clear = true })
+  vim.api.nvim_create_autocmd('BufEnter', {
+    group = filess_group,
+    callback = function(args)
+      local ok, mouse = pcall(require, 'filess.mouse')
+      if ok then mouse.update_native_menu(args.buf) end
+    end,
+  })
+  vim.api.nvim_create_autocmd('BufLeave', {
+    group = filess_group,
+    callback = function(args)
+      if state.view(args.buf) ~= nil then
+        local ok, mouse = pcall(require, 'filess.mouse')
+        if ok then mouse.remove_native_menu() end
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd('TabClosed', {
     group = filess_group,
     callback = function()
@@ -64,6 +84,9 @@ M.setup = function(opts)
   set_command('FilessToggle', function() M.toggle() end, 'Toggle filess file explorer')
   set_command('FilessSync', function() M.synchronize() end, 'Synchronize filess file explorer')
   set_command('FilessClipboard', function() M.clipboard() end, 'Toggle filess clipboard')
+
+  local ok_global_mouse, global_mouse = pcall(require, 'filess.mouse')
+  if ok_global_mouse then global_mouse.update_native_menu(vim.api.nvim_get_current_buf()) end
 
   return M
 end

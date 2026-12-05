@@ -7,12 +7,12 @@ local M = {}
 local ns_sign = vim.api.nvim_create_namespace('filess_sign')
 local ns_line = vim.api.nvim_create_namespace('filess_line')
 
-local function copy_path_ids(explorer)
+local function clipboard_path_ids(explorer, op)
   local res = {}
   local clipboard = explorer.clipboard
   if clipboard == nil then return res end
   for _, entry in ipairs(clipboard.entries or {}) do
-    if entry.op == 'copy' and entry.path_id ~= nil then res[entry.path_id] = true end
+    if entry.op == op and entry.path_id ~= nil then res[entry.path_id] = true end
   end
   return res
 end
@@ -38,7 +38,8 @@ M.refresh = function(explorer, view)
   end
 
   local selected = explorer.selection or {}
-  local copied = copy_path_ids(explorer)
+  local cut = clipboard_path_ids(explorer, 'cut')
+  local copied = clipboard_path_ids(explorer, 'copy')
 
   pcall(vim.api.nvim_buf_clear_namespace, view.buf, ns_sign, 0, -1)
   pcall(vim.api.nvim_buf_clear_namespace, view.buf, ns_line, 0, -1)
@@ -60,6 +61,8 @@ M.refresh = function(explorer, view)
     local line_hl
     if meta.path_id ~= nil and selected[meta.path_id] then
       line_hl = 'FilessSelected'
+    elseif meta.path_id ~= nil and cut[meta.path_id] then
+      line_hl = 'FilessCut'
     elseif meta.path_id ~= nil and copied[meta.path_id] then
       line_hl = 'FilessCopied'
     end
@@ -96,11 +99,7 @@ M.click = function(_, clicks, button, mods)
   if ok then explorer_mod.set_depth(explorer, depth, { focus = true }) end
 
   local meta = view.meta[lnum]
-  if button == 'r' then
-    local ok_mouse, mouse = pcall(require, 'filess.mouse')
-    if ok_mouse then mouse.open_menu(explorer, pos, meta) end
-    return
-  end
+  if button == 'r' then return end
 
   if clicks >= 2 then
     local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')

@@ -22,12 +22,26 @@ M.compute = function(explorer)
   local ok_view, view_mod = pcall(require, 'filess.view')
   local create_list, raw_copy, delete_map = {}, {}, {}
   local seen_create, seen_copy = {}, {}
+  local cut_source_dirs = {}
+
+  -- Cuts are markers: the source line stays visible in its buffer. At sync a
+  -- cut source behaves as removed, so a pasted target turns into a move and
+  -- an unpasted cut turns into a deletion.
+  for _, entry in ipairs((explorer.clipboard or {}).entries or {}) do
+    if entry.op == 'cut' and entry.path ~= nil then
+      delete_map[util.norm(entry.path)] = true
+      if entry.path_id ~= nil and entry.source_dir ~= nil then
+        cut_source_dirs[entry.path_id] = util.norm(entry.source_dir)
+      end
+    end
+  end
 
   for dir_path, view in pairs(explorer.views) do
     if view.error == nil and view_mod_is_valid(view) then
       if ok_view then view_mod.refresh_meta(explorer, view) end
       local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
       local present = {}
+      local norm_dir = util.norm(dir_path)
 
       for lnum, line in ipairs(lines) do
         local meta = view.meta[lnum]
@@ -35,8 +49,9 @@ M.compute = function(explorer)
           local id, name = util.parse_line(line)
           meta = { path_id = id, name = name, is_blank = util.trim(name) == '' }
         end
+        local is_cut_source = meta.path_id ~= nil and cut_source_dirs[meta.path_id] == norm_dir
 
-        if not meta.is_blank then
+        if not meta.is_blank and not is_cut_source then
           local id, name = meta.path_id, meta.name
           local name_to = name
           local to = util.join(dir_path, name_to)
@@ -186,7 +201,10 @@ local function refresh_without_applying(explorer)
   local ok, explorer_mod = pcall(require, 'filess.explorer')
   if ok then explorer_mod.refresh(explorer, { force = true }) end
   local ok_clipboard, clipboard = pcall(require, 'filess.clipboard')
-  if ok_clipboard then clipboard.reconcile(explorer) end
+  if ok_clipboard then
+    clipboard.reconcile(explorer)
+    clipboard.clear_cut(explorer)
+  end
 end
 
 local function rebase_action_path(path, from, to)

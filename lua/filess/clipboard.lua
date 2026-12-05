@@ -36,12 +36,6 @@ local function remove_at(explorer, index)
   refresh_decor(explorer)
 end
 
-local function collect_lines_by_view(items)
-  local grouped = {}
-  for _, item in ipairs(items) do grouped[item.view] = grouped[item.view] or {}; table.insert(grouped[item.view], item.lnum) end
-  return grouped
-end
-
 local function add_cut_entries(explorer, items)
   local clipboard = ensure(explorer)
   local added = 0
@@ -68,12 +62,6 @@ local function add_cut_entries(explorer, items)
     end
   end
 
-  local grouped = collect_lines_by_view(items)
-  for view, lnums in pairs(grouped) do
-    if view ~= nil and view_mod.is_valid_buf(view.buf) then
-      view_mod.delete_lines(explorer, view, lnums)
-    end
-  end
   return added
 end
 
@@ -208,13 +196,12 @@ M.paste = function(explorer)
       table.insert(lines, entry.line)
       table.insert(inserted_cuts, false)
     elseif entry.op == 'cut' and not entry.pasted then
-      table.insert(lines, entry.line)
       if view.path == entry.source_dir then
-        -- Pasting back into the source directory is just restoring the line
-        -- (possibly for a rename). It is no longer a pending cut.
-        table.insert(inserted_cuts, false)
+        -- The source line never left the buffer. Pasting back into the same
+        -- directory just cancels the pending cut.
         table.insert(returned_cuts, entry)
       else
+        table.insert(lines, entry.line)
         entry.pasted = true
         entry.target_buf = view.buf
         entry.target_dir = view.path
@@ -223,7 +210,38 @@ M.paste = function(explorer)
     end
   end
 
-  if #lines == 0 then return notify_empty('paste') end
+  if #returned_cuts > 0 then
+    local removed = {}
+    for _, entry in ipairs(returned_cuts) do removed[entry] = true end
+    local kept = {}
+    for _, entry in ipairs(clipboard.entries) do
+      if not removed[entry] then table.insert(kept, entry) end
+    end
+    clipboard.entries = kept
+  end
+
+  local function restore_returned_sources()
+    for _, entry in ipairs(returned_cuts) do
+      local data = entry.source_buf and state.view(entry.source_buf)
+      local source = data and data.view
+      if source ~= nil and view_mod.is_valid_buf(source.buf) then
+        view_mod.refresh_meta(explorer, source)
+        if view_mod.find_line_by_path_id(source, entry.path_id) == nil then
+          view_mod.insert_line(explorer, source, entry.line, entry.is_dir)
+        end
+      end
+    end
+  end
+
+  if #lines == 0 then
+    if #returned_cuts == 0 then return notify_empty('paste') end
+    restore_returned_sources()
+    M.refresh_panel(explorer)
+    refresh_decor(explorer)
+    require('filess.explorer').update_preview(explorer)
+    util.notify(string.format('filess: cancelled %d cut(s)', #returned_cuts))
+    return
+  end
 
   local win = explorer.win_by_depth[explorer.depth_focus]
   if win == nil or not vim.api.nvim_win_is_valid(win) then win = vim.api.nvim_get_current_win() end
@@ -254,15 +272,7 @@ M.paste = function(explorer)
     end
   end
 
-  if #returned_cuts > 0 then
-    local removed = {}
-    for _, entry in ipairs(returned_cuts) do removed[entry] = true end
-    local kept = {}
-    for _, entry in ipairs(clipboard.entries) do
-      if not removed[entry] then table.insert(kept, entry) end
-    end
-    clipboard.entries = kept
-  end
+  restore_returned_sources()
 
   view.edited = true
   view_mod.refresh_meta(explorer, view)
@@ -288,6 +298,19 @@ local function target_mark_row(entry)
   return pos[1] + 1
 end
 
+local function target_line_at_mark(explorer, entry)
+  local row = target_mark_row(entry)
+  if row == nil then return nil end
+  local data = state.view(entry.target_buf)
+  local target = data and data.view
+  if target == nil or not view_mod.is_valid_buf(target.buf) then return nil end
+  if row > vim.api.nvim_buf_line_count(target.buf) then return nil end
+  view_mod.refresh_meta(explorer, target)
+  local meta = target.meta[row]
+  if meta ~= nil and meta.path_id == entry.path_id then return row, target end
+  return nil
+end
+
 local function remove_target_line(explorer, entry)
   if not entry.pasted or entry.target_buf == nil or not vim.api.nvim_buf_is_valid(entry.target_buf) then return end
   local data = state.view(entry.target_buf)
@@ -295,10 +318,8 @@ local function remove_target_line(explorer, entry)
   local target = data.view
 
   if entry.target_mark ~= nil then
-    local marked = target_mark_row(entry)
-    if marked ~= nil and marked <= vim.api.nvim_buf_line_count(entry.target_buf) then
-      view_mod.delete_lines(explorer, target, { marked })
-    end
+    local marked = target_line_at_mark(explorer, entry)
+    if marked ~= nil then view_mod.delete_lines(explorer, target, { marked }) end
     pcall(vim.api.nvim_buf_del_extmark, entry.target_buf, ns_target, entry.target_mark)
     return
   end
@@ -351,34 +372,23 @@ M.reconcile = function(explorer)
       entry.source_dir = util.parent(current_path)
       changed = true
     end
-    if entry.op == 'cut' then
-      local source = view_for_entry(explorer, entry)
-      if source ~= nil and view_mod.is_valid_buf(source.buf) then
-        view_mod.refresh_meta(explorer, source)
-        if view_mod.find_line_by_path_id(source, entry.path_id) ~= nil then
-          -- The source line came back (usually via `u`): cancel the cut.
-          remove_target_line(explorer, entry)
-          table.remove(clipboard.entries, index)
-          changed = true
-        elseif entry.pasted then
-          -- The destination line disappeared (usually via `u` in the target
-          -- buffer): the cut becomes available for another paste.
-          local target = entry.target_buf and state.view(entry.target_buf)
-          local target_ok = target ~= nil and target.view ~= nil and view_mod.is_valid_buf(target.view.buf)
-          local exists
-          if target_ok then
-            if entry.target_mark ~= nil then
-              exists = target_mark_row(entry) ~= nil
-            else
-              view_mod.refresh_meta(explorer, target.view)
-              exists = view_mod.find_line_by_path_id(target.view, entry.path_id) ~= nil
-            end
-          end
-          if not exists then
-            entry.pasted, entry.target_buf, entry.target_dir, entry.target_mark = false, nil, nil, nil
-            changed = true
-          end
+    if entry.op == 'cut' and entry.pasted then
+      -- The destination line disappeared (usually via `u` in the target
+      -- buffer): the cut becomes available for another paste.
+      local target = entry.target_buf and state.view(entry.target_buf)
+      local target_ok = target ~= nil and target.view ~= nil and view_mod.is_valid_buf(target.view.buf)
+      local exists
+      if target_ok then
+        if entry.target_mark ~= nil then
+          exists = target_line_at_mark(explorer, entry) ~= nil
+        else
+          view_mod.refresh_meta(explorer, target.view)
+          exists = view_mod.find_line_by_path_id(target.view, entry.path_id) ~= nil
         end
+      end
+      if not exists then
+        entry.pasted, entry.target_buf, entry.target_dir, entry.target_mark = false, nil, nil, nil
+        changed = true
       end
     end
   end

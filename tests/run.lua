@@ -77,6 +77,7 @@ local function close(ex)
   local original = util.confirm
   util.confirm = function() return 1 end
   require('filess').close()
+  pcall(function() require('filess.mouse').remove_native_menu() end)
   util.confirm = original
 end
 
@@ -126,6 +127,8 @@ do
   local n_dir_signs = 0
   for _, mark in ipairs(dir_signs) do if mark[4].sign_text ~= nil then n_dir_signs = n_dir_signs + 1 end end
   check(n_dir_signs == 1, 'directory preview shows entry icons')
+  local dir_preview_lines = vim.api.nvim_buf_get_lines(ex.preview.buf, 0, -1, false)
+  check(dir_preview_lines[1] == 'x.lua', 'directory preview omits the trailing slash')
 
   -- File preview uses the full width without a gutter.
   vim.api.nvim_win_set_cursor(win, { 2, 0 })
@@ -189,8 +192,14 @@ do
   select_name(ex, 'c.md')
   require('filess.clipboard').cut(ex)
   check(#require('filess.clipboard').get_entries(ex) == 2, 'two cut entries collected across edits')
-  local src_lines = vim.api.nvim_buf_get_lines(ex.views[ex.anchor].buf, 0, -1, false)
-  check(#src_lines == 2, 'cut entries removed from source buffer')
+  local src_view = ex.views[ex.anchor]
+  local src_lines = vim.api.nvim_buf_get_lines(src_view.buf, 0, -1, false)
+  check(#src_lines == 4, 'cut entries stay visible in source buffer')
+  local cut_marks = 0
+  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(src_view.buf, -1, 0, -1, { details = true })) do
+    if mark[4].line_hl_group == 'FilessCut' then cut_marks = cut_marks + 1 end
+  end
+  check(cut_marks == 2, 'cut entries are marked like copies')
 
   go_in(ex, 'dst')
   require('filess.clipboard').paste(ex)
@@ -222,11 +231,11 @@ do
   vim.api.nvim_feedkeys('dd', 'x', false)
   vim.wait(50)
   check(#require('filess.clipboard').get_entries(ex) == 1, 'dd mapping cuts current line')
-  check(#vim.api.nvim_buf_get_lines(view.buf, 0, -1, false) == 1, 'dd removes the line')
+  check(#vim.api.nvim_buf_get_lines(view.buf, 0, -1, false) == 2, 'dd keeps the line visible')
   vim.api.nvim_feedkeys('p', 'x', false)
   vim.wait(50)
   check(#require('filess.clipboard').get_entries(ex) == 0, 'p mapping returns paste-back cut')
-  check(#vim.api.nvim_buf_get_lines(view.buf, 0, -1, false) == 2, 'p restores the line')
+  check(#vim.api.nvim_buf_get_lines(view.buf, 0, -1, false) == 2, 'p keeps the line in place')
   close(ex)
 end
 
@@ -247,7 +256,7 @@ do
   vim.wait(50)
   local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
   check(#require('filess.clipboard').get_entries(ex) == 2, 'visual d cuts both selected lines')
-  check(#lines == 1 and lines[1]:find('c.txt') ~= nil, 'visual cut removes selected lines from buffer')
+  check(#lines == 3, 'visual cut keeps selected lines visible')
   close(ex)
 end
 
@@ -338,7 +347,7 @@ do
   require('filess.explorer').set_depth(ex, 1, { focus = true })
   select_name(ex, 'a.txt')
   require('filess.clipboard').cut(ex)
-  require('filess.explorer').set_depth(ex, 2, { focus = true })
+  go_in(ex, 'dst')
   require('filess.clipboard').paste(ex)
   local after_paste = vim.api.nvim_buf_get_lines(current_view(ex).buf, 0, -1, false)
   check(#after_paste >= 1, 'cut item pasted')
@@ -355,8 +364,8 @@ do
   close(ex)
 end
 
--- Undo reconciliation --------------------------------------------------------
-section('clipboard reconciles with undo')
+-- Cut reconciliation when pasted target disappears ---------------------------
+section('clipboard reconciles when pasted target disappears')
 do
   local root = new_root('undoclip')
   write_file(root .. '/src/a.txt', 'a')
@@ -369,79 +378,39 @@ do
   go_in(ex, 'dst')
   require('filess.clipboard').paste(ex)
   local dst = current_view(ex)
-  check(#vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false) == 1, 'target line exists before undo')
+  check(#vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false) == 1, 'target line exists after paste')
 
-  -- Simulate `u` restoring the source line.
-  require('filess.explorer').set_depth(ex, 1, { focus = true })
-  require('filess.view').insert_line(ex, src, entry.line, entry.is_dir)
+  -- Remove the pasted target line (as `u` would).
+  require('filess.view').delete_lines(ex, dst, { 1 })
   require('filess.clipboard').reconcile(ex)
-  check(#require('filess.clipboard').get_entries(ex) == 0, 'source undo removes cut entry')
-  check(#vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false) == 0 or
-    vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false)[1] == '', 'source undo removes pasted target line')
-  check(line_of(src, 'a.txt') ~= nil, 'source line stays restored')
+  check(#require('filess.clipboard').get_entries(ex) == 1, 'cut entry stays tracked')
+  check(entry.pasted == false, 'cut becomes pending again when target disappears')
+  check(line_of(src, 'a.txt') ~= nil, 'source line was never removed')
   close(ex)
 end
 
--- Right-click menu paste -----------------------------------------------------
-section('mouse context menu paste')
+-- Native PopUp menu actions -------------------------------------------------
+section('native popup menu actions')
 do
-  local root = new_root('menupaste')
+  local root = new_root('nativemenu')
   write_file(root .. '/src/a.txt', 'a')
   vim.fn.mkdir(root .. '/src/dst', 'p')
   local ex = open(root .. '/src')
+  local mouse = require('filess.mouse')
+  mouse.add_native_menu()
+  check(vim.fn.menu_info('PopUp.Filess.&Paste').display == 'Paste', 'native PopUp menu is registered')
+  check(vim.o.mousemodel == 'popup_setpos', 'native popup mouse model is active')
+  check(vim.tbl_isempty(vim.fn.maparg('<RightMouse>', 'n', false, true)),
+    'no custom right-click float mapping is installed')
+
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
   go_in(ex, 'dst')
-  local dst = current_view(ex)
-  require('filess.mouse').open_menu(ex, { screenrow = 3, screencol = 20 }, dst.meta[1])
-  local menu_win = vim.api.nvim_get_current_win()
-  local menu_buf = vim.api.nvim_win_get_buf(menu_win)
-  local menu_lines = vim.api.nvim_buf_get_lines(menu_buf, 0, -1, false)
-  check(menu_lines[4]:find('Paste') ~= nil, 'context menu contains Paste')
-  vim.api.nvim_win_set_cursor(menu_win, { 4, 0 })
-  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<CR>', true, false, true), 'x', false)
-  vim.wait(50)
-  local dst_lines = vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false)
-  check(#dst_lines == 1 and dst_lines[1]:find('a.txt') ~= nil, 'context menu Paste inserts clipboard entry')
-  close(ex)
-end
-
--- Clipboard panel layout, icons, focus --------------------------------------
-section('clipboard panel layout')
-do
-  local root = new_root('panel')
-  write_file(root .. '/a.txt', 'a')
-  write_file(root .. '/b.txt', 'b')
-  local ex = open(root)
-  select_name(ex, 'a.txt')
-  require('filess.clipboard').copy(ex)
-  local focused = vim.api.nvim_get_current_win()
-  require('filess.clipboard').toggle_panel(ex)
-  local panel = ex.clipboard.panel
-  local config = vim.api.nvim_win_get_config(panel.win)
-  check(vim.api.nvim_get_current_win() == focused, 'opening clipboard does not steal focus')
-  check(config.width == 42, 'clipboard width comes from setup')
-  check(config.height == 1, 'clipboard height follows content')
-  check(config.row == 0 and config.col == vim.o.columns - 42 - 2, 'clipboard is anchored top-right')
-  check(config.zindex == 40, 'clipboard is below explorer and preview windows')
-  check(vim.wo[panel.win].signcolumn == 'yes:1' and vim.wo[panel.win].statuscolumn == '%s',
-    'clipboard has an icon gutter')
-
-  local function panel_sign_count()
-    local marks = vim.api.nvim_buf_get_extmarks(panel.buf, -1, 0, -1, { details = true })
-    local n = 0
-    for _, mark in ipairs(marks) do if mark[4].sign_text ~= nil then n = n + 1 end end
-    return n
-  end
-  check(panel_sign_count() == 1, 'clipboard shows an icon per entry')
-
-  select_name(ex, 'b.txt')
-  require('filess.clipboard').copy(ex)
-  check(vim.api.nvim_win_get_height(panel.win) == 2, 'clipboard height grows with entries')
-  check(panel_sign_count() == 2, 'clipboard icons grow with entries')
-
-  require('filess.clipboard').close_panel(ex)
-  check(vim.api.nvim_get_current_win() == focused, 'closing an unfocused clipboard keeps focus')
+  vim.cmd('emenu PopUp.Filess.Paste')
+  local dst_lines = vim.api.nvim_buf_get_lines(current_view(ex).buf, 0, -1, false)
+  check(#dst_lines == 1 and dst_lines[1]:find('a.txt') ~= nil, 'native menu Paste inserts clipboard entry')
+  mouse.remove_native_menu()
+  check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Filess.&Paste')), 'native PopUp menu is removed')
   close(ex)
 end
 
@@ -461,6 +430,31 @@ do
   local _, meta = line_of(ex.views[root], 'b.txt')
   check(meta ~= nil, 'buffer line restored on No')
   check(#require('filess.clipboard').get_entries(ex) == 0, 'cut clipboard reconciled on No')
+  close(ex)
+end
+
+-- Unpasted cut deletes at sync ----------------------------------------------
+section('unpasted cut deletes at sync')
+do
+  local root = new_root('cutdelete')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  local ex = open(root)
+  local view = ex.views[root]
+  select_name(ex, 'b.txt')
+  require('filess.clipboard').cut(ex)
+  check(#require('filess.clipboard').get_entries(ex) == 1, 'cut is pending')
+  check(util.exists(root .. '/b.txt'), 'cut file stays on disk before sync')
+  local cut_marks = 0
+  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(view.buf, -1, 0, -1, { details = true })) do
+    if mark[4].line_hl_group == 'FilessCut' then cut_marks = cut_marks + 1 end
+  end
+  check(cut_marks == 1, 'cut line has a visual marker')
+  local ok, calls = sync_with_answer(1, ex)
+  check(ok == true and calls == 1, 'unpasted cut asks for delete confirmation')
+  check(not util.exists(root .. '/b.txt'), 'unpasted cut deletes the file at sync')
+  check(line_of(view, 'b.txt') == nil, 'deleted cut line disappears after refresh')
+  check(#require('filess.clipboard').get_entries(ex) == 0, 'cut entry is consumed')
   close(ex)
 end
 

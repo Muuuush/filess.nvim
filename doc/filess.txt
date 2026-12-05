@@ -101,12 +101,13 @@ diffing and cross-directory paste. Do not edit it manually.
 ==============================================================================
                                                              *filess-clipboard*
 Incremental clipboard ~
-`dd` removes the line and adds it to the clipboard. It can be accumulated across
-directories before pasting. The clipboard panel (`gC`) lists pending cuts and
-reusable copies.
+`dd` marks the current line as cut without removing it from the buffer. The
+line stays visible with a cut highlight and is listed in the clipboard panel
+(`gC`) together with reusable copies.
 
-- A pasted cut stays tracked until synchronization.
-- Removing a pending cut restores its source line and removes the pasted target.
+- A cut stays visible and tracked until synchronization.
+- Removing a pending cut clears the marker and removes the pasted target; the
+  source line is already present.
 - Removing a copy forgets the clipboard entry; the source is untouched.
 - The clipboard is scoped to the current explorer session.
 - The panel opens top-right without taking focus, stays below explorer and
@@ -114,7 +115,7 @@ reusable copies.
 - Set `clipboard.width` in `setup()` to change panel width.
 
 A cut that is never pasted becomes a deletion when `=` is used, matching
-mini.files' cut semantics.
+mini.files' cut semantics. Source files stay on disk until synchronization.
 
 ==============================================================================
                                                                   *filess-mouse*
@@ -125,7 +126,10 @@ Mouse ~
 - Click parent column: go back
 - Ctrl+click: toggle multiple selection
 - Shift+click: range selection
-- Right click: Open / Cut / Copy / Paste / Rename / Delete / New File / New Folder
+- Right click: native Neovim PopUp menu with a Filess submenu
+  (Open / Cut / Copy / Paste / Rename / Delete / New File / New Folder)
+  The menu is registered only while a filess buffer is active; `mousemodel`
+  is temporarily set to `popup_setpos`.
 - Gutter click: same as row click
 
 Enable mouse in Neovim (`mouse=a` or at least `mouse=n`) for the mouse layer.

@@ -3,11 +3,6 @@ local util = require('filess.util')
 
 local M = {}
 
-local function explorer_for(buf)
-  local data = state.view(buf)
-  return data and data.explorer or nil
-end
-
 local function at_mouse()
   local pos = vim.fn.getmousepos()
   if pos == nil or pos.winid == 0 or not vim.api.nvim_win_is_valid(pos.winid) then return nil end
@@ -108,120 +103,91 @@ local function rename_at_cursor(explorer)
   vim.cmd('startinsert!')
 end
 
-local function menu_items(explorer, meta)
-  local clipboard = explorer.clipboard
-  local has_clipboard = clipboard ~= nil and clipboard.entries ~= nil and #clipboard.entries > 0
-  local items = {
-    { label = 'Open', run = function() require('filess.explorer').go_in() end },
-    { label = 'Cut', run = function() require('filess.clipboard').cut(explorer) end },
-    { label = 'Copy', run = function() require('filess.clipboard').copy(explorer) end },
-    { label = 'Paste', enabled = has_clipboard, run = function() require('filess.clipboard').paste(explorer) end },
-    { label = 'Rename', enabled = meta ~= nil, run = function() rename_at_cursor(explorer) end },
-    { label = 'Delete', enabled = meta ~= nil, run = function() require('filess.clipboard').cut(explorer) end },
-    { label = 'New File', run = function() insert_new_line(explorer, false) end },
-    { label = 'New Folder', run = function() insert_new_line(explorer, true) end },
-  }
-  return items
+local native_menu_active = false
+local saved_mousemodel = nil
+
+local function add_menu_item(label, action)
+  vim.cmd(string.format(
+    'silent! nnoremenu <silent> PopUp.Filess.%s <Cmd>lua require("filess.mouse").native_action("%s")<CR>',
+    label, action))
 end
 
-M.open_menu = function(explorer, pos, meta)
-  explorer = explorer or state.active()
-  if explorer == nil then return end
-  pos = pos or vim.fn.getmousepos()
-
-  local explorer_mod = require('filess.explorer')
-  local view = explorer_mod.current_view(explorer)
-  local win = explorer.win_by_depth[explorer.depth_focus]
-  if meta == nil and view ~= nil and win ~= nil and vim.api.nvim_win_is_valid(win) then
-    local lnum = vim.api.nvim_win_get_cursor(win)[1]
-    meta = view.meta[lnum]
+M.add_native_menu = function()
+  if native_menu_active then return end
+  native_menu_active = true
+  if vim.o.mousemodel ~= 'popup_setpos' then
+    saved_mousemodel = vim.o.mousemodel
+    vim.o.mousemodel = 'popup_setpos'
   end
 
-  -- Make the right-clicked entry the cursor entry as well: menu actions
-  -- resolve their target through the current line.
-  if meta ~= nil and view ~= nil and win ~= nil and vim.api.nvim_win_is_valid(win) then
-    require('filess.view').refresh_meta(explorer, view)
-    local lnum = require('filess.view').find_line_by_path_id(view, meta.path_id)
-    if lnum ~= nil then pcall(vim.api.nvim_win_set_cursor, win, { lnum, 0 }) end
+  add_menu_item('&Open', 'open')
+  add_menu_item('&Cut', 'cut')
+  add_menu_item('&Copy', 'copy')
+  add_menu_item('&Paste', 'paste')
+  add_menu_item('&Rename', 'rename')
+  add_menu_item('&Delete', 'delete')
+  vim.cmd('silent! nnoremenu <silent> PopUp.Filess.-sep- <Nop>')
+  add_menu_item('New\\ &File', 'new_file')
+  add_menu_item('New\\ &Folder', 'new_folder')
+end
+
+M.remove_native_menu = function()
+  if not native_menu_active then return end
+  native_menu_active = false
+  vim.cmd('silent! aunmenu PopUp.Filess')
+  if saved_mousemodel ~= nil then
+    pcall(function() vim.o.mousemodel = saved_mousemodel end)
+    saved_mousemodel = nil
   end
+end
 
-  local ok_sel, selection = pcall(require, 'filess.selection')
-  if ok_sel then
-    if meta ~= nil and meta.path_id ~= nil then
-      if not selection.is_selected(explorer, meta.path_id) then selection.set_only(explorer, meta) end
-    else
-      selection.clear(explorer)
-    end
+M.update_native_menu = function(buf)
+  buf = buf or vim.api.nvim_get_current_buf()
+  local data = state.view(buf)
+  if data ~= nil and data.explorer.opts.options.mouse ~= false then
+    M.add_native_menu()
+  else
+    M.remove_native_menu()
   end
+end
 
-  local items = menu_items(explorer, meta)
-  local lines, labels = {}, {}
-  for index, item in ipairs(items) do
-    local prefix = item.enabled == false and '  ' or '  '
-    table.insert(lines, prefix .. item.label)
-    labels[index] = item
+local function ensure_selection(explorer, meta)
+  local ok, selection = pcall(require, 'filess.selection')
+  if not ok then return end
+  if meta ~= nil and meta.path_id ~= nil then
+    if not selection.is_selected(explorer, meta.path_id) then selection.set_only(explorer, meta) end
+  else
+    selection.clear(explorer)
   end
+end
 
-  local max_width = 10
-  for _, line in ipairs(lines) do max_width = math.max(max_width, vim.fn.strdisplaywidth(line)) end
-  local width = math.min(40, max_width + 2)
-  local height = #lines
+M.native_action = function(action)
+  local data = state.view(vim.api.nvim_get_current_buf())
+  if data == nil then return end
+  local explorer, view = data.explorer, data.view
+  local win = vim.api.nvim_get_current_win()
+  if not vim.api.nvim_win_is_valid(win) then return end
 
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_name(buf, string.format('filess-menu://%d', buf))
-  vim.bo[buf].buftype = 'nofile'
-  vim.bo[buf].bufhidden = 'wipe'
-  vim.bo[buf].swapfile = false
-  vim.bo[buf].buflisted = false
-  vim.bo[buf].modifiable = true
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  vim.bo[buf].modifiable = false
-  vim.bo[buf].filetype = 'filess-menu'
+  if view.edited then require('filess.view').refresh_meta(explorer, view) end
+  local lnum = vim.api.nvim_win_get_cursor(win)[1]
+  local meta = view.meta and view.meta[lnum]
 
-  local row = math.max(0, math.min(vim.o.lines - height - 3, (pos.screenrow or 2) - 2))
-  local col = math.max(0, math.min(vim.o.columns - width - 2, (pos.screencol or 2) - 1))
-  local win = vim.api.nvim_open_win(buf, true, {
-    relative = 'editor',
-    row = row,
-    col = col,
-    width = width,
-    height = height,
-    style = 'minimal',
-    border = 'rounded',
-    title = { { ' filess ', 'FilessTitle' } },
-    title_pos = 'center',
-    zindex = 150,
-  })
-  vim.wo[win].wrap = false
-  vim.wo[win].signcolumn = 'no'
-  vim.wo[win].statuscolumn = ''
-  vim.wo[win].cursorline = true
-  vim.wo[win].winhighlight = 'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle'
-
-  local function close_menu()
-    if vim.api.nvim_win_is_valid(win) then pcall(vim.api.nvim_win_close, win, true) end
-    if vim.api.nvim_buf_is_valid(buf) then pcall(vim.api.nvim_buf_delete, buf, { force = true }) end
+  if action == 'new_file' then return insert_new_line(explorer, false) end
+  if action == 'new_folder' then return insert_new_line(explorer, true) end
+  if action == 'paste' then return require('filess.clipboard').paste(explorer) end
+  if action == 'open' then
+    if meta ~= nil then require('filess.explorer').go_in() end
+    return
   end
+  if action == 'rename' then return rename_at_cursor(explorer) end
+  if meta == nil or meta.path_id == nil then return end
 
-  local function invoke()
-    local lnum = vim.api.nvim_win_get_cursor(win)[1]
-    local item = labels[lnum]
-    if item == nil or item.enabled == false then return end
-    close_menu()
-    item.run()
+  ensure_selection(explorer, meta)
+  if action == 'cut' or action == 'delete' then
+    require('filess.clipboard').cut(explorer)
+  elseif action == 'copy' then
+    require('filess.clipboard').copy(explorer)
   end
-
-  vim.keymap.set('n', 'q', close_menu, { buffer = buf, silent = true, nowait = true })
-  vim.keymap.set('n', '<Esc>', close_menu, { buffer = buf, silent = true, nowait = true })
-  vim.keymap.set('n', '<CR>', invoke, { buffer = buf, silent = true, nowait = true })
-  vim.keymap.set('n', '<LeftMouse>', function()
-    local mouse = vim.fn.getmousepos()
-    if mouse.winid ~= win then return end
-    if mouse.line > 0 and mouse.line <= #labels then
-      pcall(vim.api.nvim_win_set_cursor, win, { mouse.line, 0 })
-    end
-  end, { buffer = buf, silent = true })
-  vim.keymap.set('n', '<2-LeftMouse>', invoke, { buffer = buf, silent = true })
 end
 
 M.setup_buffer = function(buf, explorer)
@@ -233,10 +199,6 @@ M.setup_buffer = function(buf, explorer)
   map('<2-LeftMouse>', function() M.on_click(2, false, false) end)
   map('<C-LeftMouse>', function() M.on_click(1, true, false) end)
   map('<S-LeftMouse>', function() M.on_click(1, false, true) end)
-  map('<RightMouse>', function()
-    local pos, ex = vim.fn.getmousepos(), explorer_for(buf)
-    if ex ~= nil then M.open_menu(ex, pos) end
-  end)
 end
 
 return M

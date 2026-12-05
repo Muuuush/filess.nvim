@@ -126,12 +126,14 @@ Confirmation behavior:
 
 ## Incremental clipboard
 
-`dd` removes the current line and adds it to the incremental clipboard. You can
-navigate to other directories and cut more entries; `p` pastes all available
-entries into the focused directory.
+`dd` marks the current line as cut instead of removing it from the buffer. The
+line stays visible with a cut highlight, and is tracked in the clipboard panel.
+You can navigate to other directories and cut more entries; `p` pastes all
+available entries into the focused directory.
 
-- Cut entries remain tracked in the clipboard panel until synchronization
-- Removing a pending cut restores its source line and removes any pasted target
+- Cut entries remain visible and tracked until synchronization
+- Removing a pending cut clears the marker and removes any pasted target; the
+  source line was already there and is not recreated
 - Copy entries remain reusable until manually removed
 - The clipboard is scoped to the current explorer session
 - `gC` toggles the clipboard panel
@@ -141,7 +143,8 @@ entries into the focused directory.
 - In the panel: `d` removes an entry, `D` clears everything, `q` closes
 
 `=` after pasting cut entries produces moves. Cut entries that are never pasted
-become deletions, matching mini.files' cut semantics.
+become deletions, matching mini.files' cut semantics. Source files stay on disk
+until synchronization.
 
 ## Icons and status column
 
@@ -164,8 +167,10 @@ branch. Directory previews and the clipboard panel use the same gutter icons.
 - Click a parent column: go back to that column
 - Ctrl+click: toggle multi-selection
 - Shift+click: range selection
-- Right click: context menu
+- Right click uses Neovim's native `PopUp` menu, with a `Filess` submenu:
   - Open / Cut / Copy / Paste / Rename / Delete / New File / New Folder
+  - The menu is registered while a filess buffer is active and removed on leave
+  - `mousemodel` is temporarily `popup_setpos` while the menu is active
 - Gutter clicks use the same actions as row clicks
 
 Drag and drop is intentionally deferred.

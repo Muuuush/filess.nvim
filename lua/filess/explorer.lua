@@ -157,7 +157,7 @@ local function read_preview_lines(path, max_lines)
     local lines, icon_meta = {}, {}
     for _, entry in ipairs(entries) do
       if #lines >= max_lines then break end
-      lines[#lines + 1] = entry.name .. (entry.fs_type == 'directory' and '/' or '')
+      lines[#lines + 1] = entry.name
       local icon, hl = icons.get(entry.name, entry.fs_type == 'directory', false, entry.is_link)
       icon_meta[#lines] = { icon = icon, hl = hl }
     end
@@ -826,6 +826,8 @@ M.open = function(path, opts)
   end
 
   M.update_preview(explorer)
+  local ok_mouse, mouse = pcall(require, 'filess.mouse')
+  if ok_mouse then mouse.update_native_menu(vim.api.nvim_get_current_buf()) end
   util.event('FilessExplorerOpen', { explorer = explorer })
   return explorer
 end
