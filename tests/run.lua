@@ -113,7 +113,10 @@ do
   check(ex.views[root] ~= nil, 'root view exists')
   local lines = vim.api.nvim_buf_get_lines(ex.views[root].buf, 0, -1, false)
   check(#lines == 4, 'root has four buffer lines')
-  check(lines[1]:match('^/%d+/sub$') ~= nil, 'directory line uses hidden path id')
+  check(lines[1] == 'sub', 'directory line contains only the name')
+  local line_index = require('filess.line_index')
+  local _, sub_path_id = line_index.get(ex.views[root].buf, 1)
+  check(sub_path_id ~= nil, 'entry identity is stored in an extmark')
 
   local win = ex.win_by_depth[1]
   check(vim.wo[win].statuscolumn == '%@v:lua.FilessGutterClick@%s', 'gutter is clickable statuscolumn')
@@ -167,17 +170,19 @@ do
   write_file(root .. '/c.md', 'c')
   local ex = open(root)
   local view = ex.views[root]
+  local line_index = require('filess.line_index')
   local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
   check(#lines == 3, 'three entries before edits')
-  local a_id = lines[1]:match('^/(%d+)')
-  local c_id = lines[3]:match('^/(%d+)')
-  vim.api.nvim_buf_set_lines(view.buf, 0, -1, false, {
-    '/' .. a_id .. '/aa.txt',
-    '/' .. c_id .. '/c.md',
-    'new.txt',
-    'newdir/',
-    'newdir/inner.txt',
-  })
+  local _, a_id = line_index.get(view.buf, 1)
+  check(a_id ~= nil, 'existing line has a path id')
+  -- Rename a.txt -> aa.txt with a partial edit, like `ciw`.
+  vim.api.nvim_buf_set_text(view.buf, 0, 0, 0, 1, { 'aa' })
+  local _, renamed_id = line_index.get(view.buf, 1)
+  check(renamed_id == a_id, 'partial line edit keeps the path id')
+  -- Delete b.txt by removing its line.
+  vim.api.nvim_buf_set_lines(view.buf, 1, 2, false, {})
+  -- Add new entries.
+  vim.api.nvim_buf_set_lines(view.buf, -1, -1, false, { 'new.txt', 'newdir/', 'newdir/inner.txt' })
   local ok, calls = sync_with_answer(1, ex)
   check(ok == true, 'synchronize applied edits')
   check(calls == 1, 'delete confirmation was shown once')
@@ -219,12 +224,24 @@ do
   local dst = current_view(ex)
   local dst_lines = vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false)
   check(#dst_lines == 2, 'two lines pasted into target directory')
+  local line_index = require('filess.line_index')
+  local dst_ids = {}
+  for index = 1, #dst_lines do
+    local _, path_id = line_index.get(dst.buf, index)
+    dst_ids[path_id] = true
+  end
+  local ids_ok = true
+  for _, entry in ipairs(require('filess.clipboard').get_entries(ex)) do
+    if not dst_ids[entry.path_id] then ids_ok = false end
+  end
+  check(ids_ok, 'pasted cut targets keep the source path ids')
 
   local ok, calls = sync_with_answer(1, ex)
   check(ok == true, 'cross-directory sync applied')
   check(calls == 0, 'moves do not ask for delete confirmation')
   check(util.exists(root .. '/src/b.txt'), 'unselected file stays in source')
   check(not util.exists(root .. '/src/a.txt') and util.exists(root .. '/src/dst/a.txt'), 'first cut file moved')
+  check(table.concat(vim.fn.readfile(root .. '/src/dst/a.txt'), '\n') == 'a', 'moved cut keeps file contents')
   check(not util.exists(root .. '/src/c.md') and util.exists(root .. '/src/dst/c.md'), 'second cut file moved')
   check(#require('filess.clipboard').get_entries(ex) == 0, 'cut entries consumed after sync')
   close(ex)
@@ -252,7 +269,7 @@ do
   close(ex)
 end
 
--- ciw rename keeps the hidden path id ---------------------------------------
+-- ciw rename keeps the line identity ----------------------------------------
 section('ciw rename preserves path id')
 do
   local root = new_root('ciw')
@@ -261,6 +278,7 @@ do
   local ex = open(root)
   local view = ex.views[root]
   local win = ex.win_by_depth[1]
+  local line_index = require('filess.line_index')
   local esc = vim.api.nvim_replace_termcodes('<Esc>', true, false, true)
 
   local function place_at_name(name)
@@ -270,13 +288,16 @@ do
     return lnum
   end
 
-  place_at_name('alpha.txt')
+  local alpha_lnum = place_at_name('alpha.txt')
+  local _, alpha_id = line_index.get(view.buf, alpha_lnum)
   vim.api.nvim_feedkeys('ciwbeta', 'x', false)
   vim.api.nvim_feedkeys(esc, 'x', false)
   vim.wait(50)
-  local line = vim.api.nvim_buf_get_lines(view.buf, line_of(view, 'beta.txt') - 1,
-    line_of(view, 'beta.txt'), false)[1]
-  check(line ~= nil and line:match('^/%d+/beta%.txt$') ~= nil, 'ciw rename keeps the path id')
+  local beta_lnum = line_of(view, 'beta.txt')
+  local line = vim.api.nvim_buf_get_lines(view.buf, beta_lnum - 1, beta_lnum, false)[1]
+  local _, beta_id = line_index.get(view.buf, beta_lnum)
+  check(line == 'beta.txt', 'ciw rename edits only the visible name')
+  check(beta_id == alpha_id, 'ciw rename keeps the line identity')
   local ok = sync_with_answer(1, ex)
   check(ok == true and util.exists(root .. '/beta.txt'), 'ciw rename creates the renamed file')
   check(not util.exists(root .. '/alpha.txt'), 'ciw rename removes the old name')
@@ -289,6 +310,65 @@ do
   ok = sync_with_answer(1, ex)
   check(ok == true and util.is_dir(root .. '/folder2'), 'ciw renames a directory')
   check(not util.exists(root .. '/folder'), 'ciw removes the old directory name')
+  close(ex)
+end
+
+-- Extmark line identity survives reorder, deletion, and undo ----------------
+section('extmark line identity')
+do
+  local root = new_root('identity')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  write_file(root .. '/c.txt', 'c')
+  local ex = open(root)
+  local view = ex.views[root]
+  local line_index = require('filess.line_index')
+  local _, a_id = line_index.get(view.buf, 1)
+  local _, b_id = line_index.get(view.buf, 2)
+  local _, c_id = line_index.get(view.buf, 3)
+
+  vim.api.nvim_buf_call(view.buf, function() vim.cmd('1move 3') end)
+  require('filess.view').refresh_meta(ex, view)
+  check(view.meta[1].name == 'b.txt' and view.meta[1].path_id == b_id,
+    'reordered line keeps its identity')
+  check(view.meta[3].name == 'a.txt' and view.meta[3].path_id == a_id,
+    'moved line keeps its identity')
+
+  vim.api.nvim_buf_call(view.buf, function() vim.cmd('1t 2') end)
+  require('filess.view').refresh_meta(ex, view)
+  local _, duplicate_id = line_index.get(view.buf, 3)
+  check(view.meta[3].name == 'b.txt' and duplicate_id == nil,
+    'duplicated line has no identity')
+
+  -- Start a fresh undo block so the undo below restores only the deletion.
+  vim.cmd('let &undolevels = &undolevels')
+  vim.api.nvim_buf_set_lines(view.buf, 0, 1, false, {})
+  require('filess.view').refresh_meta(ex, view)
+  local _, after_delete_id = line_index.get(view.buf, 1)
+  check(after_delete_id == c_id, 'deleted line identity is not inherited')
+  check(view.meta[1].name == 'c.txt', 'line after deletion is the next entry')
+
+  vim.cmd('undo')
+  require('filess.view').refresh_meta(ex, view)
+  local _, restored_id = line_index.get(view.buf, 1)
+  check(restored_id == b_id, 'undo restores the deleted line identity')
+  close(ex)
+end
+
+-- Replacing a whole line through the buffer API keeps its identity -----------
+section('whole-line replacement identity')
+do
+  local root = new_root('line-replace')
+  write_file(root .. '/old.txt', 'x')
+  local ex = open(root)
+  local view = ex.views[root]
+  local line_index = require('filess.line_index')
+  local _, old_id = line_index.get(view.buf, 1)
+  vim.api.nvim_buf_set_lines(view.buf, 0, 1, false, { 'new.txt' })
+  require('filess.view').refresh_meta(ex, view)
+  local _, new_id = line_index.get(view.buf, 1)
+  check(view.meta[1].name == 'new.txt', 'whole-line replacement uses the new name')
+  check(new_id == old_id, 'whole-line replacement keeps the path id')
   close(ex)
 end
 
@@ -393,10 +473,13 @@ do
 
   go_in(ex, 'dst')
   require('filess.clipboard').paste(ex)
+  local _, copy_target_id = require('filess.line_index').get(current_view(ex).buf, 1)
+  check(copy_target_id == entries[1].path_id, 'pasted copy target keeps the source path id')
   local ok = sync_with_answer(1, ex)
   check(ok == true, 'copy sync applied')
   check(util.exists(root .. '/src/a.txt'), 'copy keeps source')
   check(util.exists(root .. '/src/dst/a.txt'), 'copy creates target')
+  check(table.concat(vim.fn.readfile(root .. '/src/dst/a.txt'), '\n') == 'a', 'copy keeps file contents')
   check(#require('filess.clipboard').get_entries(ex) == 1, 'copy entry remains reusable after sync')
 
   -- Cut + paste + remove entry must undo the move.
@@ -442,6 +525,34 @@ do
   check(#require('filess.clipboard').get_entries(ex) == 1, 'cut entry stays tracked')
   check(entry.pasted == false, 'cut becomes pending again when target disappears')
   check(line_of(src, 'a.txt') ~= nil, 'source line was never removed')
+  close(ex)
+end
+
+-- Renaming a pending cut target keeps the clipboard relationship -------------
+section('cut target rename')
+do
+  local root = new_root('targetrename')
+  write_file(root .. '/src/a.txt', 'a')
+  vim.fn.mkdir(root .. '/src/dst', 'p')
+  local ex = open(root .. '/src')
+  select_name(ex, 'a.txt')
+  require('filess.clipboard').cut(ex)
+  go_in(ex, 'dst')
+  require('filess.clipboard').paste(ex)
+  local dst = current_view(ex)
+  local entry = require('filess.clipboard').get_entries(ex)[1]
+  vim.api.nvim_buf_set_text(dst.buf, 0, 0, 0, 1, { 'b' })
+  require('filess.view').refresh_meta(ex, dst)
+  require('filess.clipboard').reconcile(ex)
+  local _, target_meta = line_of(dst, 'b.txt')
+  check(target_meta ~= nil and target_meta.path_id == entry.path_id, 'renamed target keeps the cut path id')
+  local cut_index
+  for index, candidate in ipairs(require('filess.clipboard').get_entries(ex)) do
+    if candidate.op == 'cut' then cut_index = index end
+  end
+  check(require('filess.clipboard').remove_entry(ex, cut_index) == true, 'remove renamed cut target')
+  check(line_of(dst, 'b.txt') == nil, 'renamed target line is removed')
+  check(line_of(ex.views[ex.anchor], 'a.txt') ~= nil, 'source line is restored')
   close(ex)
 end
 
@@ -575,19 +686,13 @@ do
   require('filess.mouse').on_click(1, false, false)
   check(#ex.branch == 1 and ex.win_by_depth[2] == nil, 'mouse click trims stale child column')
 
-  -- Concealed path ids must not offset the clicked cursor column.
+  -- Bare file names make the clicked buffer column match the mouse column.
   local root_view = ex.views[root]
   local a_lnum = line_of(root_view, 'a.txt')
-  local a_line = vim.api.nvim_buf_get_lines(root_view.buf, a_lnum - 1, a_lnum, false)[1]
-  local prefix_len = #(a_line:match('^/%d+/') or '')
-  local screen = vim.fn.screenpos(win, a_lnum, 1)
-  check(screen.col > 0, 'test window has a screen position')
-  vim.fn.getmousepos = function()
-    return { winid = win, line = a_lnum, column = 1, screenrow = screen.row, screencol = screen.col + 1 }
-  end
+  mock(a_lnum, 3)
   require('filess.mouse').on_click(1, false, false)
-  check(vim.api.nvim_win_get_cursor(win)[2] == prefix_len + 1,
-    'mouse click maps concealed ids to the visible name column')
+  check(vim.api.nvim_win_get_cursor(win)[2] == 2,
+    'mouse click puts the cursor at the clicked name column')
 
   vim.fn.getmousepos = original_getmousepos
   close(ex)
@@ -780,7 +885,7 @@ do
   require('filess.view').refresh_meta(ex, view)
   local lnum = line_of(view, 'src')
   local line = vim.api.nvim_buf_get_lines(view.buf, lnum - 1, lnum, false)[1]
-  vim.api.nvim_buf_set_lines(view.buf, lnum - 1, lnum, false, { (line:gsub('src$', 'src2')) })
+  vim.api.nvim_buf_set_text(view.buf, lnum - 1, #line - 3, lnum - 1, #line, { 'src2' })
   local ok = sync_with_answer(1, ex)
   check(ok == true, 'directory rename sync applied')
   check(ex.branch[2] == util.norm(root .. '/parent/src2'), 'branch path rebased')
@@ -817,7 +922,7 @@ do
   local ex = open(root)
   local view = ex.views[root]
   local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
-  vim.api.nvim_buf_set_lines(view.buf, 0, -1, false, { (lines[1]:gsub('a$', 'a/')) })
+  vim.api.nvim_buf_set_text(view.buf, 0, #lines[1], 0, #lines[1], { '/' })
   local ok = sync_with_answer(1, ex)
   check(ok == true, 'conversion sync applied')
   check(util.is_dir(root .. '/a'), 'file replaced by directory')

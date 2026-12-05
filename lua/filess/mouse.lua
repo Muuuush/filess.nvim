@@ -3,36 +3,6 @@ local util = require('filess.util')
 
 local M = {}
 
-local function click_cursor_col(pos, view, lnum)
-  local line = vim.api.nvim_buf_get_lines(view.buf, lnum - 1, lnum, false)[1] or ''
-  local prefix = line:match('^/%d+/')
-  local prefix_len = prefix ~= nil and #prefix or 0
-
-  -- Conceal hides the path id, so the byte column reported by getmousepos()
-  -- can be behind the character under the pointer. Map the clicked screen
-  -- cell back to the visible name instead.
-  if vim.wo[pos.winid].conceallevel >= 2 and pos.screencol ~= nil and pos.screencol > 0 then
-    local ok, screen = pcall(vim.fn.screenpos, pos.winid, lnum, 1)
-    if ok and type(screen) == 'table' and screen.col ~= nil and screen.col > 0 then
-      local offset = math.max(pos.screencol - screen.col, 0)
-      local name = line:sub(prefix_len + 1)
-      local byte = prefix_len
-      local cells = 0
-      local count = vim.fn.strchars(name)
-      for index = 0, count - 1 do
-        local char = vim.fn.strcharpart(name, index, 1)
-        local width = math.max(1, vim.fn.strdisplaywidth(char))
-        if offset < cells + width then break end
-        cells = cells + width
-        byte = byte + #char
-      end
-      return math.min(byte, math.max(0, #line - 1))
-    end
-  end
-
-  return math.max((pos.column or 1) - 1, 0)
-end
-
 local function at_mouse()
   local pos = vim.fn.getmousepos()
   if pos == nil or pos.winid == 0 or not vim.api.nvim_win_is_valid(pos.winid) then return nil end
@@ -46,8 +16,8 @@ local function at_mouse()
 
   vim.api.nvim_set_current_win(pos.winid)
   if valid_line then
-    pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, click_cursor_col(pos, view, lnum) })
-    view.cursor = require('filess.view').tweak_cursor(pos.winid) or vim.api.nvim_win_get_cursor(pos.winid)
+    pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
+    view.cursor = vim.api.nvim_win_get_cursor(pos.winid)
   end
   -- Cursor must be in place before set_depth/ensure_windows so a click on a
   -- different entry can trim the stale column to its right.

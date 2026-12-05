@@ -2,36 +2,12 @@ local state = require('filess.state')
 local path_index = require('filess.path_index')
 local util = require('filess.util')
 local icons = require('filess.icons')
+local line_index = require('filess.line_index')
 
 local M = {}
 
 local function is_valid_buf(buf)
   return buf ~= nil and vim.api.nvim_buf_is_valid(buf)
-end
-
-M.name_offset = function(line)
-  if line == nil then return 0 end
-  local prefix = line:match('^/%d+/')
-  return prefix ~= nil and #prefix or 0
-end
-
--- Keep the cursor out of the concealed `/id` prefix. Without this, `ciw` and
--- similar word motions can edit the path id and turn a rename into a
--- delete+create pair.
-M.tweak_cursor = function(win)
-  win = win or vim.api.nvim_get_current_win()
-  if win == nil or not vim.api.nvim_win_is_valid(win) then return nil end
-  local buf = vim.api.nvim_win_get_buf(win)
-  if not is_valid_buf(buf) then return nil end
-  local cursor = vim.api.nvim_win_get_cursor(win)
-  local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1]
-  local offset = M.name_offset(line)
-  if offset > 0 and cursor[2] < offset then
-    local col = math.min(offset, math.max(0, #line - 1))
-    pcall(vim.api.nvim_win_set_cursor, win, { cursor[1], col })
-    return { cursor[1], col }
-  end
-  return cursor
 end
 
 local function sync_tick(view)
@@ -56,11 +32,12 @@ local function branch_lookup(explorer)
 end
 
 local function infer_meta(explorer, view, lnum, line, branch)
-  local id, name = util.parse_line(line)
+  local instance_id, id = line_index.get(view.buf, lnum)
   local path = id and path_index.get(id) or nil
   local fs_type, is_link = nil, false
   if path ~= nil then fs_type, is_link = util.type(path) end
 
+  local name = line
   local is_blank = util.trim(name) == ''
   local is_dir = fs_type == 'directory' or (fs_type == nil and util.ends_with_slash(name))
   local is_open = path ~= nil and branch[util.norm(path)] ~= nil
@@ -71,6 +48,7 @@ local function infer_meta(explorer, view, lnum, line, branch)
 
   return {
     lnum = lnum,
+    instance_id = instance_id,
     path_id = id,
     path = path,
     name = name,
@@ -127,21 +105,24 @@ M.refresh = function(explorer, view, opts)
     view.error = error_message
     view.snapshot_ids = {}
     set_lines(view, {})
+    line_index.clear_buffer(view.buf)
     view.meta = {}
     M.decorate(explorer, view)
     util.event('FilessBufferUpdate', { buf_id = view.buf, win_id = vim.fn.bufwinid(view.buf) })
     return
   end
 
-  entries = entries
-  local ids, lines = {}, {}
+  local ids, lines, line_ids = {}, {}, {}
   for _, entry in ipairs(entries) do
     local id = path_index.add(entry.path)
     ids[id] = true
-    table.insert(lines, util.format_line(id, entry.name))
+    table.insert(lines, entry.name)
+    table.insert(line_ids, id)
   end
 
   set_lines(view, lines)
+  line_index.clear_buffer(view.buf)
+  for index, id in ipairs(line_ids) do line_index.attach(view.buf, index, id) end
   view.snapshot_ids = ids
   view.entries = entries
   view.error = nil
@@ -163,11 +144,9 @@ M.refresh = function(explorer, view, opts)
       end
     end
     local lnum = math.max(1, math.min(target_lnum or 1, math.max(1, #lines)))
-    local line = lines[lnum] or ''
-    local col = math.min(M.name_offset(line), math.max(0, #line - 1))
     local win = vim.fn.bufwinid(view.buf)
-    if win ~= -1 then pcall(vim.api.nvim_win_set_cursor, win, { lnum, col }) end
-    view.cursor = { lnum, col }
+    if win ~= -1 then pcall(vim.api.nvim_win_set_cursor, win, { lnum, 0 }) end
+    view.cursor = { lnum, 0 }
   end
 
   M.decorate(explorer, view)
@@ -276,24 +255,24 @@ M.find_line_by_path_id = function(view, path_id)
   return nil
 end
 
-M.insert_line = function(explorer, view, line, is_dir)
+M.insert_line = function(explorer, view, line, is_dir, path_id)
   if not is_valid_buf(view.buf) then return nil end
   local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
-  local _, name = util.parse_line(line)
+  local name = line
   local target = #lines + 1
   for i, candidate in ipairs(lines) do
-    local _, cname = util.parse_line(candidate)
     local c_meta = view.meta[i]
-    local c_is_dir = c_meta and c_meta.is_dir or util.ends_with_slash(cname)
+    local c_is_dir = c_meta and c_meta.is_dir or util.ends_with_slash(candidate)
     if is_dir and not c_is_dir then
       target = i; break
     elseif not is_dir and c_is_dir then
       -- Directories sort first; keep looking.
-    elseif cname:lower() > name:lower() then
+    elseif candidate:lower() > name:lower() then
       target = i; break
     end
   end
   vim.api.nvim_buf_set_lines(view.buf, target - 1, target - 1, false, { line })
+  if path_id ~= nil then line_index.attach(view.buf, target, path_id) end
   view.edited = true
   M.refresh_meta(explorer, view)
   M.decorate(explorer, view)

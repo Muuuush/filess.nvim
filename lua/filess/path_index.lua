@@ -1,7 +1,6 @@
 -- Global path index shared by every filess buffer in this Neovim session.
--- A directory line stores `/id` followed by the entry name. Keeping the id in
--- the buffer text is what makes native yank/paste between directory buffers
--- work as copy/move detection later.
+-- Per-line extmarks in `filess.line_index` point at these stable path ids;
+-- the buffer text itself contains only the file name.
 local util = require('filess.util')
 
 local M = {}

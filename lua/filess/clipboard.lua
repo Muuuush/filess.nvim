@@ -2,11 +2,11 @@ local state = require('filess.state')
 local util = require('filess.util')
 local view_mod = require('filess.view')
 local icons = require('filess.icons')
+local line_index = require('filess.line_index')
 
 local M = {}
 
 local ns_panel = vim.api.nvim_create_namespace('filess_clipboard')
-local ns_target = vim.api.nvim_create_namespace('filess_clipboard_target')
 
 local function ensure(explorer)
   explorer.clipboard = explorer.clipboard or {}
@@ -196,10 +196,11 @@ M.paste = function(explorer)
   local view = target_view(explorer)
   if view == nil then return end
 
-  local lines, inserted_cuts, returned_cuts = {}, {}, {}
+  local lines, line_paths, inserted_cuts, returned_cuts = {}, {}, {}, {}
   for _, entry in ipairs(clipboard.entries) do
     if entry.op == 'copy' then
       table.insert(lines, entry.line)
+      table.insert(line_paths, entry.path_id)
       table.insert(inserted_cuts, false)
     elseif entry.op == 'cut' and not entry.pasted then
       if view.path == entry.source_dir then
@@ -208,6 +209,7 @@ M.paste = function(explorer)
         table.insert(returned_cuts, entry)
       else
         table.insert(lines, entry.line)
+        table.insert(line_paths, entry.path_id)
         entry.pasted = true
         entry.target_buf = view.buf
         entry.target_dir = view.path
@@ -233,7 +235,7 @@ M.paste = function(explorer)
       if source ~= nil and view_mod.is_valid_buf(source.buf) then
         view_mod.refresh_meta(explorer, source)
         if view_mod.find_line_by_path_id(source, entry.path_id) == nil then
-          view_mod.insert_line(explorer, source, entry.line, entry.is_dir)
+          view_mod.insert_line(explorer, source, entry.line, entry.is_dir, entry.path_id)
         end
       end
     end
@@ -265,17 +267,15 @@ M.paste = function(explorer)
     vim.api.nvim_win_set_cursor(win, { cursor[1] + #lines, 0 })
     first_line = cursor[1] + 1
   end
-  view.cursor = view_mod.tweak_cursor(win) or vim.api.nvim_win_get_cursor(win)
+  view.cursor = vim.api.nvim_win_get_cursor(win)
 
-  -- Track the exact pasted line for each cut entry. This is important when
-  -- several clipboard entries share a path id (for example a copy plus a cut).
-  for index, entry in ipairs(inserted_cuts) do
+  -- Attach line identities to every pasted line. Copy entries need this too:
+  -- otherwise the paste looks like a brand-new file to the sync diff.
+  for index, path_id in ipairs(line_paths) do
+    local instance = line_index.attach(view.buf, first_line + index - 1, path_id)
+    local entry = inserted_cuts[index]
     if entry then
-      local mark = vim.api.nvim_buf_set_extmark(view.buf, ns_target, first_line + index - 2, 0, {
-        right_gravity = true,
-        undo_restore = true,
-      })
-      entry.target_mark = mark
+      entry.target_instance = instance
     end
   end
 
@@ -298,23 +298,36 @@ local function view_for_entry(explorer, entry)
   return explorer.views[entry.source_dir]
 end
 
-local function target_mark_row(entry)
-  if entry.target_mark == nil or entry.target_buf == nil or not vim.api.nvim_buf_is_valid(entry.target_buf) then return nil end
-  local ok, pos = pcall(vim.api.nvim_buf_get_extmark_by_id, entry.target_buf, ns_target, entry.target_mark, {})
-  if not ok or pos == nil or pos[1] == nil then return nil end
-  return pos[1] + 1
+local function target_instance_row(entry)
+  if entry.target_instance == nil or entry.target_buf == nil or not vim.api.nvim_buf_is_valid(entry.target_buf) then return nil end
+  local row = line_index.get_instance(entry.target_buf, entry.target_instance)
+  return row
 end
 
 local function target_line_at_mark(explorer, entry)
-  local row = target_mark_row(entry)
-  if row == nil then return nil end
   local data = state.view(entry.target_buf)
   local target = data and data.view
   if target == nil or not view_mod.is_valid_buf(target.buf) then return nil end
-  if row > vim.api.nvim_buf_line_count(target.buf) then return nil end
   view_mod.refresh_meta(explorer, target)
-  local meta = target.meta[row]
-  if meta ~= nil and meta.path_id == entry.path_id then return row, target end
+
+  local row = target_instance_row(entry)
+  if row ~= nil and row <= vim.api.nvim_buf_line_count(target.buf) then
+    local meta = target.meta[row]
+    if meta ~= nil and meta.path_id == entry.path_id then return row, target end
+  end
+
+  -- The line may have been replaced/renamed, which creates a fresh instance
+  -- while keeping the path id. Reattach only when the path occurs exactly
+  -- once; with a copy target sharing the same path id it would be ambiguous.
+  local matches = {}
+  for lnum, meta in ipairs(target.meta) do
+    if meta.path_id == entry.path_id then table.insert(matches, lnum) end
+  end
+  if #matches == 1 then
+    local lnum = matches[1]
+    entry.target_instance = target.meta[lnum].instance_id
+    return lnum, target
+  end
   return nil
 end
 
@@ -324,10 +337,9 @@ local function remove_target_line(explorer, entry)
   if data == nil or data.view == nil then return end
   local target = data.view
 
-  if entry.target_mark ~= nil then
+  if entry.target_instance ~= nil then
     local marked = target_line_at_mark(explorer, entry)
     if marked ~= nil then view_mod.delete_lines(explorer, target, { marked }) end
-    pcall(vim.api.nvim_buf_del_extmark, entry.target_buf, ns_target, entry.target_mark)
     return
   end
 
@@ -346,7 +358,7 @@ local function restore_source(explorer, entry)
   if source == nil or not view_mod.is_valid_buf(source.buf) then return false end
   view_mod.refresh_meta(explorer, source)
   if view_mod.find_line_by_path_id(source, entry.path_id) ~= nil then return true end
-  view_mod.insert_line(explorer, source, entry.line, entry.is_dir)
+  view_mod.insert_line(explorer, source, entry.line, entry.is_dir, entry.path_id)
   return true
 end
 
@@ -386,7 +398,7 @@ M.reconcile = function(explorer)
       local target_ok = target ~= nil and target.view ~= nil and view_mod.is_valid_buf(target.view.buf)
       local exists
       if target_ok then
-        if entry.target_mark ~= nil then
+        if entry.target_instance ~= nil then
           exists = target_line_at_mark(explorer, entry) ~= nil
         else
           view_mod.refresh_meta(explorer, target.view)
@@ -394,7 +406,7 @@ M.reconcile = function(explorer)
         end
       end
       if not exists then
-        entry.pasted, entry.target_buf, entry.target_dir, entry.target_mark = false, nil, nil, nil
+        entry.pasted, entry.target_buf, entry.target_dir, entry.target_instance = false, nil, nil, nil
         changed = true
       end
     end

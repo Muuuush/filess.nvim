@@ -46,8 +46,7 @@ M.compute = function(explorer)
       for lnum, line in ipairs(lines) do
         local meta = view.meta[lnum]
         if meta == nil then
-          local id, name = util.parse_line(line)
-          meta = { path_id = id, name = name, is_blank = util.trim(name) == '' }
+          meta = { path_id = nil, name = line, is_blank = util.trim(line) == '' }
         end
         local is_cut_source = meta.path_id ~= nil and cut_source_dirs[meta.path_id] == norm_dir
 

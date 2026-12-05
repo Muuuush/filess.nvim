@@ -96,8 +96,10 @@ Buffer editing ~
 Press `=` to apply. Delete actions ask for confirmation; other actions are
 applied directly with a notification. Existing targets are not overwritten.
 
-The hidden `/id/` prefix in each line is an implementation detail used for
-diffing and cross-directory paste. Do not edit it manually.
+Each line contains only the file name. Per-line identity is stored in
+extmarks for diffing and cross-directory paste; nothing hidden is part of the
+editable text. Replacing the whole line keeps the entry identity (a rename);
+deleting the line deletes the entry.
 
 ==============================================================================
                                                              *filess-clipboard*

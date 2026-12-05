@@ -102,8 +102,10 @@ require('filess').refresh()
 
 ## Buffer editing
 
-Each directory is a normal editable buffer. Lines are filenames; the hidden
-`/id/` prefix is an implementation detail.
+Each directory is a normal editable buffer containing only file names.
+Per-line identity is stored in extmarks, so editing a name does not expose
+implementation prefixes in the text. Replacing the whole line keeps the entry
+identity (a rename); deleting the line deletes the entry.
 
 - Create a file: add a line like `name.txt`
 - Create a directory: add a line like `name/`

@@ -1,5 +1,4 @@
 local state = require('filess.state')
-local util = require('filess.util')
 local icons = require('filess.icons')
 
 local M = {}
@@ -25,8 +24,6 @@ M.setup_window = function(win)
   vim.wo[win].wrap = false
   vim.wo[win].foldenable = false
   vim.wo[win].cursorline = true
-  vim.wo[win].conceallevel = 3
-  vim.wo[win].concealcursor = 'nvic'
 end
 
 M.refresh = function(explorer, view)
@@ -93,7 +90,7 @@ M.click = function(_, clicks, button, mods)
 
   vim.api.nvim_set_current_win(pos.winid)
   pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
-  view.cursor = require('filess.view').tweak_cursor(pos.winid) or vim.api.nvim_win_get_cursor(pos.winid)
+  view.cursor = vim.api.nvim_win_get_cursor(pos.winid)
 
   local ok, explorer_mod = pcall(require, 'filess.explorer')
   if ok then explorer_mod.set_depth(explorer, depth, { focus = true }) end

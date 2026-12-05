@@ -135,9 +135,6 @@ local function create_window(explorer, view, depth, row, col, width, height)
   set_window_hl(win, depth == explorer.depth_focus)
   local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
   if ok then statuscolumn.setup_window(win) end
-  vim.api.nvim_win_call(win, function()
-    vim.fn.matchadd('Conceal', [[^/\d\+/]])
-  end)
   util.event('FilessWindowOpen', { win_id = win, buf_id = view.buf })
   return win
 end
@@ -454,7 +451,6 @@ M.ensure_windows = function(explorer, opts)
       config.width, config.height = data.width, height
       pcall(vim.api.nvim_win_set_config, win, config)
     end
-    view_mod.tweak_cursor(win)
   end
 
   explorer.windows = {}
@@ -502,7 +498,7 @@ local function set_view_cursor(win, view)
   local cursor = view.cursor or { 1, 0 }
   local lnum = clamp(cursor[1] or 1, 1, math.max(1, #lines))
   local line = lines[lnum] or ''
-  local col = math.min(view_mod.name_offset(line), math.max(0, #line - 1))
+  local col = math.min(cursor[2] or 0, math.max(0, #line - 1))
   pcall(vim.api.nvim_win_set_cursor, win, { lnum, col })
   view.cursor = { lnum, col }
 end
@@ -634,7 +630,7 @@ M.trim_left = function(explorer)
   local focused_view = explorer.views[explorer.branch[explorer.depth_focus]]
   local focused_win = explorer.win_by_depth[explorer.depth_focus]
   if focused_view ~= nil and is_valid_win(focused_win) then
-    focused_view.cursor = view_mod.tweak_cursor(focused_win) or vim.api.nvim_win_get_cursor(focused_win)
+    focused_view.cursor = vim.api.nvim_win_get_cursor(focused_win)
   end
 
   local branch = {}
@@ -872,7 +868,6 @@ local function setup_autocmds(explorer)
       local ex, depth = state.explorer_by_win(win)
       if ex ~= explorer then return end
       explorer.depth_focus = depth
-      view_mod.tweak_cursor(win)
       M.ensure_windows(explorer)
       M.update_preview(explorer)
       M.update_window_titles(explorer)
@@ -888,20 +883,10 @@ local function setup_autocmds(explorer)
       if ex ~= explorer then return end
       local data = state.view(vim.api.nvim_win_get_buf(win))
       if data ~= nil and data.view ~= nil then
-        data.view.cursor = view_mod.tweak_cursor(win) or vim.api.nvim_win_get_cursor(win)
+        data.view.cursor = vim.api.nvim_win_get_cursor(win)
       end
       if M.sync_cursor_and_branch(explorer, depth) then M.ensure_windows(explorer) end
       if depth == explorer.depth_focus then M.update_preview(explorer) end
-    end,
-  })
-
-  vim.api.nvim_create_autocmd({ 'CursorMovedI', 'InsertEnter' }, {
-    group = group,
-    callback = function()
-      if explorer.closing then return end
-      local win = vim.api.nvim_get_current_win()
-      local ex = state.explorer_by_win(win)
-      if ex == explorer then view_mod.tweak_cursor(win) end
     end,
   })
 
@@ -987,11 +972,7 @@ M.open = function(path, opts)
       for lnum, meta in ipairs(view.meta) do
         if meta.name == focus_name then
           local win = explorer.win_by_depth[1]
-          if is_valid_win(win) then
-            local line = vim.api.nvim_buf_get_lines(view.buf, lnum - 1, lnum, false)[1]
-            local col = math.min(view_mod.name_offset(line), math.max(0, #line - 1))
-            vim.api.nvim_win_set_cursor(win, { lnum, col })
-          end
+          if is_valid_win(win) then vim.api.nvim_win_set_cursor(win, { lnum, 0 }) end
           break
         end
       end
