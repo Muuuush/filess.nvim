@@ -38,6 +38,9 @@ With `lazy.nvim`:
 
 ```lua
 require('filess').setup({
+  clipboard = {
+    width = 50,
+  },
   windows = {
     preview = true,
     width_focus = 50,
@@ -132,6 +135,9 @@ entries into the focused directory.
 - Copy entries remain reusable until manually removed
 - The clipboard is scoped to the current explorer session
 - `gC` toggles the clipboard panel
+- The panel opens in the top-right without stealing focus, sits below the
+  explorer/preview windows, sizes its height to the entries, and shows file icons
+- Configure its width with `clipboard.width` in `setup()`
 - In the panel: `d` removes an entry, `D` clears everything, `q` closes
 
 `=` after pasting cut entries produces moves. Cut entries that are never pasted
@@ -148,7 +154,7 @@ set statuscolumn=%@v:lua.FilessGutterClick@%s
 
 File-type icons come from `mini.icons`, then `nvim-web-devicons`, then a
 built-in fallback. Directories use open/closed folder icons based on the current
-branch.
+branch. Directory previews and the clipboard panel use the same gutter icons.
 
 ## Mouse
 

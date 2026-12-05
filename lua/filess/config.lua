@@ -6,6 +6,9 @@ M.defaults = {
     sort = nil,
     icons = true,
   },
+  clipboard = {
+    width = 50,
+  },
   windows = {
     max_number = math.huge,
     preview = true,
@@ -48,6 +51,8 @@ M.normalize = function(opts)
   config.windows.width_focus = math.max(8, config.windows.width_focus)
   config.windows.width_nofocus = math.max(6, config.windows.width_nofocus)
   config.windows.width_preview = math.max(8, config.windows.width_preview)
+  if type(config.clipboard.width) ~= 'number' then config.clipboard.width = 50 end
+  config.clipboard.width = math.max(20, math.floor(config.clipboard.width))
   return config
 end
 

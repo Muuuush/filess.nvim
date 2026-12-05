@@ -13,6 +13,9 @@ its implementation were used as a reference and adapted (MIT).
 Setup ~
 >lua
   require('filess').setup({
+    clipboard = {
+      width = 50,
+    },
     windows = {
       preview = true,
       width_focus = 50,
@@ -106,6 +109,9 @@ reusable copies.
 - Removing a pending cut restores its source line and removes the pasted target.
 - Removing a copy forgets the clipboard entry; the source is untouched.
 - The clipboard is scoped to the current explorer session.
+- The panel opens top-right without taking focus, stays below explorer and
+  preview windows, sizes its height to its entries, and shows entry icons.
+- Set `clipboard.width` in `setup()` to change panel width.
 
 A cut that is never pasted becomes a deletion when `=` is used, matching
 mini.files' cut semantics.
@@ -140,6 +146,8 @@ Set `content.icons = false` to disable icons.
 ==============================================================================
                                                                 *filess-options*
 Options ~
+clipboard.width            Content width of the clipboard panel.
+
 windows.preview            Show a read-only preview of the entry under cursor.
 windows.width_focus        Content width of the focused column.
 windows.width_nofocus      Content width of other columns.

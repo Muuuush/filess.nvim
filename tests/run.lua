@@ -82,6 +82,7 @@ end
 
 require('filess').setup({
   windows = { preview = false, width_focus = 25, width_nofocus = 12 },
+  clipboard = { width = 42 },
   options = { permanent_delete = true },
 })
 vim.o.columns = 120
@@ -115,11 +116,27 @@ do
   check(#ex.windows == 2, 'parent and child columns are visible')
   require('filess.explorer').go_out()
 
-  -- Preview on a file.
+  -- Directory preview has gutter icons.
   ex.opts.windows.preview = true
+  vim.api.nvim_win_set_cursor(win, { 1, 0 })
+  require('filess.explorer').update_preview(ex)
+  check(ex.preview.win ~= nil and ex.preview.path == util.norm(root .. '/sub'), 'preview points at selected directory')
+  check(vim.wo[ex.preview.win].statuscolumn == '%s', 'directory preview has a sign gutter')
+  local dir_signs = vim.api.nvim_buf_get_extmarks(ex.preview.buf, -1, 0, -1, { details = true })
+  local n_dir_signs = 0
+  for _, mark in ipairs(dir_signs) do if mark[4].sign_text ~= nil then n_dir_signs = n_dir_signs + 1 end end
+  check(n_dir_signs == 1, 'directory preview shows entry icons')
+
+  -- File preview uses the full width without a gutter.
   vim.api.nvim_win_set_cursor(win, { 2, 0 })
   require('filess.explorer').update_preview(ex)
   check(ex.preview.win ~= nil and ex.preview.path == util.norm(root .. '/a.txt'), 'preview points at selected file')
+  check(vim.wo[ex.preview.win].statuscolumn == '' and vim.wo[ex.preview.win].signcolumn == 'no',
+    'file preview does not reserve a sign gutter')
+  local file_signs = vim.api.nvim_buf_get_extmarks(ex.preview.buf, -1, 0, -1, { details = true })
+  local n_file_signs = 0
+  for _, mark in ipairs(file_signs) do if mark[4].sign_text ~= nil then n_file_signs = n_file_signs + 1 end end
+  check(n_file_signs == 0, 'file preview clears directory icons')
   local preview_lines = vim.api.nvim_buf_get_lines(ex.preview.buf, 0, -1, false)
   check(preview_lines[1] == 'a', 'preview shows file contents')
   close(ex)
@@ -386,6 +403,45 @@ do
   vim.wait(50)
   local dst_lines = vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false)
   check(#dst_lines == 1 and dst_lines[1]:find('a.txt') ~= nil, 'context menu Paste inserts clipboard entry')
+  close(ex)
+end
+
+-- Clipboard panel layout, icons, focus --------------------------------------
+section('clipboard panel layout')
+do
+  local root = new_root('panel')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  local ex = open(root)
+  select_name(ex, 'a.txt')
+  require('filess.clipboard').copy(ex)
+  local focused = vim.api.nvim_get_current_win()
+  require('filess.clipboard').toggle_panel(ex)
+  local panel = ex.clipboard.panel
+  local config = vim.api.nvim_win_get_config(panel.win)
+  check(vim.api.nvim_get_current_win() == focused, 'opening clipboard does not steal focus')
+  check(config.width == 42, 'clipboard width comes from setup')
+  check(config.height == 1, 'clipboard height follows content')
+  check(config.row == 0 and config.col == vim.o.columns - 42 - 2, 'clipboard is anchored top-right')
+  check(config.zindex == 40, 'clipboard is below explorer and preview windows')
+  check(vim.wo[panel.win].signcolumn == 'yes:1' and vim.wo[panel.win].statuscolumn == '%s',
+    'clipboard has an icon gutter')
+
+  local function panel_sign_count()
+    local marks = vim.api.nvim_buf_get_extmarks(panel.buf, -1, 0, -1, { details = true })
+    local n = 0
+    for _, mark in ipairs(marks) do if mark[4].sign_text ~= nil then n = n + 1 end end
+    return n
+  end
+  check(panel_sign_count() == 1, 'clipboard shows an icon per entry')
+
+  select_name(ex, 'b.txt')
+  require('filess.clipboard').copy(ex)
+  check(vim.api.nvim_win_get_height(panel.win) == 2, 'clipboard height grows with entries')
+  check(panel_sign_count() == 2, 'clipboard icons grow with entries')
+
+  require('filess.clipboard').close_panel(ex)
+  check(vim.api.nvim_get_current_win() == focused, 'closing an unfocused clipboard keeps focus')
   close(ex)
 end
 

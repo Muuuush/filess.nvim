@@ -2,8 +2,10 @@ local state = require('filess.state')
 local util = require('filess.util')
 local path_index = require('filess.path_index')
 local view_mod = require('filess.view')
+local icons = require('filess.icons')
 
 local M = {}
+local ns_preview_sign = vim.api.nvim_create_namespace('filess_preview_sign')
 
 local function is_valid_win(win)
   return win ~= nil and vim.api.nvim_win_is_valid(win)
@@ -151,16 +153,18 @@ local function read_preview_lines(path, max_lines)
   local fs_type = util.type(path)
   if fs_type == 'directory' then
     local entries = util.read_dir(path)
-    if entries == nil then return { '-No access-' } end
-    local lines = {}
+    if entries == nil then return { '-No access-' }, nil end
+    local lines, icon_meta = {}, {}
     for _, entry in ipairs(entries) do
       if #lines >= max_lines then break end
       lines[#lines + 1] = entry.name .. (entry.fs_type == 'directory' and '/' or '')
+      local icon, hl = icons.get(entry.name, entry.fs_type == 'directory', false, entry.is_link)
+      icon_meta[#lines] = { icon = icon, hl = hl }
     end
-    if #lines == 0 then lines = { '-Empty directory-' } end
-    return lines
+    if #lines == 0 then return { '-Empty directory-' }, nil end
+    return lines, icon_meta
   end
-  if fs_type ~= 'file' then return { '-Special file-' } end
+  if fs_type ~= 'file' then return { '-Special file-' }, nil end
 
   local fd = vim.uv.fs_open(path, 'r', 438)
   if fd == nil then return { '-No access-' } end
@@ -213,9 +217,21 @@ M.update_preview = function(explorer)
 
   if preview.path ~= meta.path then
     preview.path = meta.path
-    local lines = read_preview_lines(meta.path, max_height)
+    local lines, icon_meta = read_preview_lines(meta.path, max_height)
     vim.bo[preview.buf].modifiable = true
     vim.api.nvim_buf_set_lines(preview.buf, 0, -1, false, lines)
+    pcall(vim.api.nvim_buf_clear_namespace, preview.buf, ns_preview_sign, 0, -1)
+    if meta.is_dir and explorer.opts.content.icons ~= false and icon_meta ~= nil then
+      for lnum, icon_data in ipairs(icon_meta) do
+        if icon_data.icon ~= nil and icon_data.icon ~= '' then
+          pcall(vim.api.nvim_buf_set_extmark, preview.buf, ns_preview_sign, lnum - 1, 0, {
+            sign_text = icon_data.icon,
+            sign_hl_group = icon_data.hl or 'FilessFileIcon',
+            priority = 10,
+          })
+        end
+      end
+    end
     local filetype = ''
     if not meta.is_dir then
       local ok, ft = pcall(vim.filetype.match, { filename = meta.path })
@@ -257,6 +273,12 @@ M.update_preview = function(explorer)
     config.width, config.height = preview_width, preview_height
     pcall(vim.api.nvim_win_set_config, preview.win, config)
   end
+
+  local show_gutter = meta.is_dir and explorer.opts.content.icons ~= false
+  vim.wo[preview.win].signcolumn = show_gutter and 'yes:1' or 'no'
+  vim.wo[preview.win].statuscolumn = show_gutter and '%s' or ''
+  vim.wo[preview.win].winhighlight =
+    'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle,SignColumn:FilessSignColumn'
 end
 
 local function ensure_preview_window(explorer)
@@ -736,6 +758,8 @@ local function setup_autocmds(explorer)
     callback = function()
       if explorer.closing then return end
       M.ensure_windows(explorer)
+      local ok_clipboard, clipboard = pcall(require, 'filess.clipboard')
+      if ok_clipboard then clipboard.refresh_panel(explorer) end
     end,
   })
 end

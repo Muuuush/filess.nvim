@@ -1,6 +1,7 @@
 local state = require('filess.state')
 local util = require('filess.util')
 local view_mod = require('filess.view')
+local icons = require('filess.icons')
 
 local M = {}
 
@@ -56,6 +57,7 @@ local function add_cut_entries(explorer, items)
           path = meta.path,
           name = meta.name,
           is_dir = meta.is_dir,
+          is_link = meta.is_link,
           line = item.line,
           source_buf = item.view.buf,
           source_dir = item.view.path,
@@ -88,6 +90,7 @@ local function add_copy_entries(explorer, items)
           path = meta.path,
           name = meta.name,
           is_dir = meta.is_dir,
+          is_link = meta.is_link,
           line = item.line,
           source_buf = item.view.buf,
           source_dir = item.view.path,
@@ -451,6 +454,25 @@ local function panel_statusline(explorer)
   return string.format(' Clipboard (%d) ', #clipboard.entries)
 end
 
+local function panel_geometry(explorer, n_lines)
+  local tabline = 0
+  if vim.o.showtabline == 2 then
+    tabline = 1
+  elseif vim.o.showtabline == 1 and #vim.api.nvim_list_tabpages() > 1 then
+    tabline = 1
+  end
+  local has_statusline = vim.o.laststatus > 0
+  local max_height = vim.o.lines - vim.o.cmdheight - (tabline == 1 and 1 or 0) - (has_statusline and 1 or 0) - 2
+  max_height = math.max(1, max_height)
+
+  local width = explorer.opts.clipboard and explorer.opts.clipboard.width or 50
+  width = math.max(1, math.min(width, vim.o.columns - 2))
+  local height = math.max(1, math.min(n_lines, max_height))
+  local row = tabline
+  local col = math.max(0, vim.o.columns - width - 2)
+  return { width = width, height = height, row = row, col = col }
+end
+
 M.refresh_panel = function(explorer)
   if explorer == nil then return end
   local clipboard = ensure(explorer)
@@ -461,16 +483,30 @@ M.refresh_panel = function(explorer)
   vim.api.nvim_buf_set_lines(panel.buf, 0, -1, false, lines)
   vim.bo[panel.buf].modifiable = false
   vim.api.nvim_buf_clear_namespace(panel.buf, ns_panel, 0, -1)
+  local show_icons = explorer.opts.content.icons ~= false
   for index, entry in ipairs(clipboard.entries) do
     local hl = entry.op == 'cut' and 'FilessClipboardCut' or 'FilessClipboardCopy'
-    pcall(vim.api.nvim_buf_set_extmark, panel.buf, ns_panel, index - 1, 0, {
+    local opts = {
       line_hl_group = hl,
       priority = 10,
-    })
+    }
+    if show_icons then
+      local icon, icon_hl = icons.get(entry.name, entry.is_dir, false, entry.is_link)
+      if icon ~= nil and icon ~= '' then
+        opts.sign_text = icon
+        opts.sign_hl_group = icon_hl or 'FilessFileIcon'
+      end
+    end
+    pcall(vim.api.nvim_buf_set_extmark, panel.buf, ns_panel, index - 1, 0, opts)
   end
   if panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win) then
+    local geometry = panel_geometry(explorer, #lines)
     local config = vim.api.nvim_win_get_config(panel.win)
     config.title = { { panel_statusline(explorer), 'FilessTitle' } }
+    config.row, config.col = geometry.row, geometry.col
+    config.width, config.height = geometry.width, geometry.height
+    vim.wo[panel.win].signcolumn = show_icons and 'yes:1' or 'no'
+    vim.wo[panel.win].statuscolumn = show_icons and '%s' or ''
     pcall(vim.api.nvim_win_set_config, panel.win, config)
   end
 end
@@ -479,9 +515,10 @@ local function close_panel_impl(explorer)
   local clipboard = ensure(explorer)
   local panel = clipboard.panel
   if panel == nil then return end
+  local was_focused = panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win) and vim.api.nvim_get_current_win() == panel.win
   if panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win) then pcall(vim.api.nvim_win_close, panel.win, true) end
   if panel.buf ~= nil and vim.api.nvim_buf_is_valid(panel.buf) then pcall(vim.api.nvim_buf_delete, panel.buf, { force = true }) end
-  if panel.prev_win ~= nil and vim.api.nvim_win_is_valid(panel.prev_win) then
+  if was_focused and panel.prev_win ~= nil and vim.api.nvim_win_is_valid(panel.prev_win) then
     pcall(vim.api.nvim_set_current_win, panel.prev_win)
   end
   clipboard.panel = {}
@@ -524,10 +561,7 @@ M.toggle_panel = function(explorer)
   end
 
   local lines = panel_lines(explorer)
-  local max_width = 20
-  for _, line in ipairs(lines) do max_width = math.max(max_width, vim.fn.strdisplaywidth(line)) end
-  local width = math.min(70, max_width + 2)
-  local height = math.min(12, math.max(1, #lines))
+  local geometry = panel_geometry(explorer, #lines)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_name(buf, string.format('filess-clipboard://%d', buf))
   vim.bo[buf].buftype = 'nofile'
@@ -537,25 +571,26 @@ M.toggle_panel = function(explorer)
   vim.bo[buf].modifiable = true
   vim.bo[buf].filetype = 'filess-clipboard'
   local prev_win = vim.api.nvim_get_current_win()
-  local win = vim.api.nvim_open_win(buf, true, {
+  local show_icons = explorer.opts.content.icons ~= false
+  local win = vim.api.nvim_open_win(buf, false, {
     relative = 'editor',
-    row = math.max(0, vim.o.lines - height - 4),
-    col = math.max(0, vim.o.columns - width - 2),
-    width = width,
-    height = height,
+    row = geometry.row,
+    col = geometry.col,
+    width = geometry.width,
+    height = geometry.height,
     style = 'minimal',
     border = 'rounded',
     title = { { panel_statusline(explorer), 'FilessTitle' } },
     title_pos = 'center',
-    zindex = 100,
+    zindex = 40,
   })
   vim.wo[win].wrap = false
-  vim.wo[win].signcolumn = 'no'
-  vim.wo[win].statuscolumn = ''
+  vim.wo[win].signcolumn = show_icons and 'yes:1' or 'no'
+  vim.wo[win].statuscolumn = show_icons and '%s' or ''
   vim.wo[win].number = false
   vim.wo[win].relativenumber = false
   vim.wo[win].cursorline = true
-  vim.wo[win].winhighlight = 'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle'
+  vim.wo[win].winhighlight = 'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle,SignColumn:FilessSignColumn'
 
   clipboard.panel = { win = win, buf = buf, prev_win = prev_win }
 
