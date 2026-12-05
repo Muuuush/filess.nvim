@@ -114,7 +114,8 @@ local function relative_path(path, root)
   if path == nil then return nil end
   if path == root then return '.' end
   if util.is_under(root, path) then
-    return path:sub(root == '/' and 2 or #root + 2)
+    local prefix = root:sub(-1) == '/' and root or (root .. '/')
+    return path:sub(#prefix + 1)
   end
   return path
 end

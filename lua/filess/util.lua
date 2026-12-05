@@ -1,5 +1,21 @@
 local M = {}
 
+local is_windows = vim.fn.has('win32') == 1
+
+M.is_windows = is_windows
+
+-- Windows absolute paths use a drive letter (`C:/...`) or a UNC prefix
+-- (`\\server\share`). A leading `/` is absolute on every platform.
+local function is_absolute(path)
+  if path == nil or path == '' then return false end
+  local first = path:sub(1, 1)
+  if first == '/' then return true end
+  if is_windows and (first == '\\' or path:match('^%a:[/\\]') ~= nil) then return true end
+  return false
+end
+
+M.is_absolute = is_absolute
+
 M.notify = function(msg, level, title)
   vim.notify(msg, level or vim.log.levels.INFO, { title = title or 'filess' })
 end
@@ -11,21 +27,26 @@ end
 M.norm = function(path)
   if path == nil or path == '' then return path end
   path = vim.fs.normalize(path):gsub('\\', '/')
-  if #path > 1 then path = path:gsub('/+$', '') end
+  -- Keep drive roots (`C:/`) intact instead of turning them into `C:`.
+  if #path > 1 and path:sub(-1) == '/' and path:match('^%a:/$') == nil then
+    path = path:gsub('/+$', '')
+  end
   return path
 end
 
 M.abs = function(path, base)
   if path == nil or path == '' then return M.norm(base or vim.fn.getcwd()) end
   path = vim.fn.expand(path)
-  if path:sub(1, 1) ~= '/' then path = (base or vim.fn.getcwd()) .. '/' .. path end
+  if not is_absolute(path) then path = M.join(base or vim.fn.getcwd(), path) end
   return M.norm(path)
 end
 
 M.join = function(dir, name)
   if name == nil or name == '' then return M.norm(dir) end
-  if name:sub(1, 1) == '/' then return M.norm(name) end
-  if dir == '/' then return M.norm('/' .. name) end
+  if is_absolute(name) then return M.norm(name) end
+  if dir == nil or dir == '' then return M.norm(name) end
+  dir = M.norm(dir)
+  if dir:sub(-1) == '/' then return M.norm(dir .. name) end
   return M.norm(dir .. '/' .. name)
 end
 
@@ -40,7 +61,9 @@ end
 M.is_under = function(parent, child)
   parent, child = M.norm(parent), M.norm(child)
   if parent == nil or child == nil or parent == child then return false end
-  local prefix = parent == '/' and '/' or (parent .. '/')
+  -- Windows paths are case-insensitive, so `C:/Users` contains `c:/users`.
+  if is_windows then parent, child = parent:lower(), child:lower() end
+  local prefix = parent:sub(-1) == '/' and parent or (parent .. '/')
   return child:sub(1, #prefix) == prefix
 end
 
@@ -95,12 +118,18 @@ M.read_dir = function(path, opts)
 end
 
 M.ends_with_slash = function(name)
-  return name ~= nil and name:sub(-1) == '/'
+  if name == nil or name == '' then return false end
+  local last = name:sub(-1)
+  return last == '/' or (is_windows and last == '\\')
 end
 
 M.strip_trailing_slash = function(name)
   if name == nil or name == '' then return name end
-  return (name:gsub('/+$', ''))
+  local stripped = is_windows and name:gsub('[/\\]+$', '') or name:gsub('/+$', '')
+  if stripped == '' then return name:sub(1, 1) end
+  -- Strip `C:/` to `C:` would turn a drive root into a drive-relative path.
+  if is_windows and stripped:match('^%a:$') ~= nil then return stripped .. '/' end
+  return stripped
 end
 
 M.trim = function(str)

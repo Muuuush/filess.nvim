@@ -1,3 +1,5 @@
+local util = require('filess.util')
+
 local M = {}
 
 local function uri(path)
@@ -12,7 +14,7 @@ local function clients_for(full_method)
 end
 
 local function fs_type_of(action)
-  if action.action == 'create' and action.to ~= nil and action.to:sub(-1) == '/' then return 'folder' end
+  if action.action == 'create' and util.ends_with_slash(action.to) then return 'folder' end
   if action.fs_type == 'directory' then return 'folder' end
   return 'file'
 end
@@ -21,7 +23,7 @@ local function file_for(action, operation)
   local fs_type = fs_type_of(action)
   local res = { fs_type = fs_type }
   if operation == 'Create' and (action.action == 'create' or action.action == 'copy') then
-    res.uri = uri((action.to or ''):gsub('/$', ''))
+    res.uri = uri(util.strip_trailing_slash(action.to or ''))
   elseif operation == 'Delete' and action.action == 'delete' then
     res.uri = uri(action.from)
   elseif operation == 'Rename' and (action.action == 'rename' or action.action == 'move') then
@@ -104,7 +106,7 @@ local function run(method, operation, actions, results, timeout)
     if results == nil or (results[index] ~= nil and results[index].ok) then
       local file = file_for(action, operation)
       if file ~= nil then
-        local target = action.to and (action.to:gsub('/$', '')) or nil
+        local target = action.to and util.strip_trailing_slash(action.to) or nil
         if not needs_free_target or target == nil or vim.uv.fs_lstat(target) == nil then
           table.insert(files, file)
         end

@@ -239,7 +239,7 @@ local function apply_actions(explorer, actions)
     if results[index].ok then
       local event_name = action.action:sub(1, 1):upper() .. action.action:sub(2)
       local to = action.to
-      if action.action == 'create' and to ~= nil then to = (to:gsub('/$', '')) end
+      if action.action == 'create' and to ~= nil then to = util.strip_trailing_slash(to) end
       util.event('FilessAction' .. event_name, { action = action.action, from = action.from, to = to })
     end
     if results[index].ok and (action.action == 'move' or action.action == 'rename') then

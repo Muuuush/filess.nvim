@@ -114,6 +114,33 @@ do
   check(config.defaults.mappings.reset == '<BS>', 'reset defaults to Backspace')
 end
 
+-- Path helpers ---------------------------------------------------------------
+section('path helpers')
+do
+  local cwd = vim.fn.getcwd()
+  check(util.abs(cwd) == util.norm(cwd), 'an absolute cwd is not prefixed again')
+  check(util.abs('relative.txt', cwd) == util.norm(cwd .. '/relative.txt'),
+    'a relative path is resolved against the base directory')
+
+  local base = new_root('pathbase')
+  check(util.abs(base) == util.norm(base), 'an absolute base path is not prefixed again')
+  check(util.join(base, 'child') == util.norm(base .. '/child'), 'join appends a relative name')
+  check(util.join(base, base .. '/child') == util.norm(base .. '/child'), 'join keeps an absolute name')
+  check(util.is_under(base, base .. '/child') == true, 'a child path is under its parent')
+  check(util.is_under(base, base .. '2/child') == false, 'a sibling with a common prefix is not under')
+  check(util.strip_trailing_slash('/') == '/', 'the filesystem root is preserved when stripping')
+  if util.is_windows then
+    check(util.norm('C:/') == 'C:/', 'drive roots keep their trailing slash')
+    check(util.is_absolute('C:/Users') and util.is_absolute('C:\\Users'), 'drive paths are absolute')
+    check(util.is_absolute('\\\\server\\share'), 'UNC paths are absolute')
+    check(util.join('C:/', 'child') == 'C:/child', 'join does not duplicate the drive-root slash')
+    check(util.is_under(base:lower(), base .. '/child') == true, 'path containment ignores case on Windows')
+    check(util.ends_with_slash('dir\\'), 'a backslash marks a trailing directory separator')
+    check(util.strip_trailing_slash('dir\\') == 'dir', 'strip_trailing_slash removes a backslash')
+    check(util.strip_trailing_slash('C:/') == 'C:/', 'a drive root is preserved when stripping')
+  end
+end
+
 -- Opening, layout, statuscolumn icons, preview -------------------------------
 section('open / layout / icons / preview')
 do
@@ -383,9 +410,11 @@ do
   select_name(ex, 'plain.txt')
   require('filess.clipboard').copy(ex)
   check(copied_system_text == 'plain.txt', 'working directory is the base outside Git')
-  vim.fs.root = function() return '/' end
+  local fs_root = util.is_windows and (util.norm(plain):match('^(%a:)/') .. '/') or '/'
+  local root_offset = util.is_windows and 4 or 2
+  vim.fs.root = function() return fs_root end
   require('filess.clipboard').copy(ex)
-  check(copied_system_text == plain:sub(2) .. '/plain.txt',
+  check(copied_system_text == plain:sub(root_offset) .. '/plain.txt',
     'filesystem root produces a relative path without dropping a character')
   close(ex)
   vim.fs.root = original_fs_root
