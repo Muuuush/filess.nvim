@@ -1,5 +1,18 @@
 local util = require('filess.util')
 
+local copied_system_text
+vim.g.clipboard = {
+  name = 'filess-test',
+  copy = {
+    ['+'] = function(lines) copied_system_text = table.concat(lines, '\n') end,
+    ['*'] = function() end,
+  },
+  paste = {
+    ['+'] = function() return {}, 'v' end,
+    ['*'] = function() return {}, 'v' end,
+  },
+}
+
 local failures = 0
 local function check(condition, message)
   if condition then
@@ -95,6 +108,7 @@ do
   check(config.defaults.windows.width_clipboard == 50, 'clipboard width lives under windows')
   check(config.defaults.mappings.toggle_clipboard == '+', 'clipboard toggle defaults to +')
   check(config.defaults.mappings.clear_clipboard == '-', 'clipboard clear defaults to -')
+  check(config.defaults.mappings.copy_path == 'yp', 'copy path defaults to yp')
   check(config.defaults.options.incremental_clipboard == false, 'incremental clipboard defaults to off')
   check(config.defaults.mappings.trim_left == '<' and config.defaults.mappings.trim_right == '>',
     'trim mappings default to < and >')
@@ -269,6 +283,39 @@ do
   vim.wait(50)
   check(#require('filess.clipboard').get_entries(ex) == 0, 'p mapping returns paste-back cut')
   check(#vim.api.nvim_buf_get_lines(view.buf, 0, -1, false) == 2, 'p keeps the line in place')
+  close(ex)
+end
+
+-- Copy path to the system clipboard without changing file operations --------
+section('copy file paths')
+do
+  local root = new_root('paths')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  local ex = open(root)
+  local view = current_view(ex)
+  select_name(ex, 'a.txt')
+  check(require('filess.clipboard').copy_path(ex) == true, 'copy path succeeds')
+  check(copied_system_text == root .. '/a.txt', 'single absolute path reaches system clipboard')
+  check(#require('filess.clipboard').get_entries(ex) == 0, 'copy path leaves file clipboard empty')
+
+  local _, second = line_of(view, 'b.txt')
+  require('filess.selection').toggle(ex, second)
+  focus_line(ex, view, 'a.txt')
+  require('filess.clipboard').copy_path(ex)
+  check(copied_system_text == root .. '/a.txt\n' .. root .. '/b.txt', 'multi-selection copies newline-separated paths')
+
+  require('filess.selection').clear(ex)
+  focus_line(ex, view, 'a.txt')
+  vim.api.nvim_feedkeys('yp', 'x', false)
+  vim.wait(50)
+  check(copied_system_text == root .. '/a.txt', 'yp mapping copies the focused path')
+
+  vim.api.nvim_buf_set_lines(view.buf, -1, -1, false, { 'new.txt' })
+  require('filess.view').refresh_meta(ex, view)
+  vim.api.nvim_win_set_cursor(ex.win_by_depth[1], { 3, 0 })
+  check(require('filess.clipboard').copy_path(ex) == false, 'unsynchronized new entry has no path to copy')
+  check(copied_system_text == root .. '/a.txt', 'failed copy keeps system clipboard content')
   close(ex)
 end
 
@@ -627,6 +674,8 @@ do
   local paste_menu = vim.fn.menu_info('PopUp.Paste')
   check(paste_menu.display == 'Paste' and paste_menu.rhs:find('filess.mouse', 1, true) ~= nil,
     'context menu item has no prefix and uses filess actions')
+  check(vim.fn.menu_info('PopUp.Copy Path').rhs:find('copy_path', 1, true) ~= nil,
+    'context menu offers Copy Path')
   check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Open in web browser')),
     'default PopUp entries are hidden in filess buffers')
   check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Filess:\\ Paste')),

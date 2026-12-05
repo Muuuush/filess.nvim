@@ -135,6 +135,36 @@ M.copy = function(explorer)
   util.notify(string.format('filess: copied %d item(s)', added))
 end
 
+M.copy_path = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return false end
+  local selection = require('filess.selection')
+  local path_index = require('filess.path_index')
+  local paths, seen = {}, {}
+  for _, item in ipairs(selection.items(explorer)) do
+    local path = item.meta.path_id and path_index.get(item.meta.path_id)
+    if path ~= nil and util.exists(path) and not seen[path] then
+      table.insert(paths, path)
+      seen[path] = true
+    end
+  end
+  if #paths == 0 then
+    util.notify('filess: no existing path selected', vim.log.levels.WARN)
+    return false
+  end
+  if vim.fn.has('clipboard') == 0 then
+    util.notify('filess: no system clipboard provider available', vim.log.levels.WARN)
+    return false
+  end
+  local ok, result = pcall(vim.fn.setreg, '+', table.concat(paths, '\n'), 'v')
+  if not ok or result ~= 0 then
+    util.notify('filess: could not copy paths' .. (ok and '' or ': ' .. tostring(result)), vim.log.levels.ERROR)
+    return false
+  end
+  util.notify(string.format('filess: copied %d path(s) to system clipboard', #paths))
+  return true
+end
+
 local function visual_items(explorer)
   local view = require('filess.explorer').current_view(explorer)
   if view == nil then return {}, nil end

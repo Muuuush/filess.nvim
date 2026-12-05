@@ -77,6 +77,7 @@ H       Go out and trim the right part of the branch
 R       Refresh from the filesystem
 dd      Cut current line(s) into the incremental clipboard
 yy      Copy current line(s) into the incremental clipboard
+yp      Copy the focused or selected existing file paths to the `+` register
 p       Paste all available clipboard entries into the focused directory
 +       Toggle incremental clipboard mode (accumulate or latest only)
 -       Clear the clipboard and close the panel
@@ -136,6 +137,15 @@ together with reusable copies.
 A cut that is never pasted becomes a deletion when `=` is used, matching
 mini.files' cut semantics. Source files stay on disk until synchronization.
 
+Copy file paths ~
+`yp` copies the focused entry's absolute path to the system clipboard. When
+the focused entry is selected, all selected paths are copied, one per line.
+The right-click menu also provides Copy Path. Only existing paths are copied;
+new entries must be synchronized first. This does not change the filess file
+clipboard or selection. A working clipboard provider for the `+` register is
+required. Use `"+p` to paste the text elsewhere (or `p` with
+`clipboard=unnamedplus`).
+
 ==============================================================================
                                                                   *filess-mouse*
 Mouse ~
@@ -146,10 +156,10 @@ Mouse ~
 - Ctrl+click: toggle multiple selection
 - Shift+click: range selection
 - Right click: native Neovim `PopUp` menu. In filess buffers it temporarily
-  contains only filess actions (Open / Cut / Copy / Paste / Rename / Delete /
-  New File / New Folder) with no plugin prefix. Default entries are restored
-  after leaving. Flat items are used because console/TUI popup menus do not
-  support submenus.
+  contains only filess actions (Open / Cut / Copy / Copy Path / Paste / Rename /
+  Delete / New File / New Folder) with no plugin prefix. Default entries are
+  restored after leaving. Flat items are used because console/TUI popup menus
+  do not support submenus.
 - Gutter click: same as row click
 
 Enable mouse in Neovim (`mouse=a` or at least `mouse=n`) for the mouse layer.
@@ -199,7 +209,7 @@ content.icons              Whether to show gutter icons.
                                                                  *filess-limits*
 Known limitations ~
 - Clipboard is session-scoped and not persisted.
-- No system clipboard integration.
+- System clipboard integration exports path text, not file operations.
 - No bookmarks, reveal-cwd, help window, or default directory explorer.
 - No drag-and-drop yet.
 - Linux is the primary target.

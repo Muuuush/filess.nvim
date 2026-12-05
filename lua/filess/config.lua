@@ -35,6 +35,7 @@ M.defaults = {
     refresh = 'R',
     cut = 'dd',
     copy = 'yy',
+    copy_path = 'yp',
     paste = 'p',
     toggle_clipboard = '+',
     clear_clipboard = '-',

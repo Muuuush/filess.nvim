@@ -72,6 +72,7 @@ require('filess').setup({
     refresh = 'R',
     cut = 'dd',
     copy = 'yy',
+    copy_path = 'yp',
     paste = 'p',
     toggle_clipboard = '+',
     clear_clipboard = '-',
@@ -173,6 +174,17 @@ Other behavior:
 become deletions, matching mini.files' cut semantics. Source files stay on disk
 until synchronization.
 
+## Copy file paths
+
+Press `yp` to copy the focused entry's absolute path to the system clipboard.
+If the focused entry is part of a multi-selection, it copies all selected
+paths, one per line. The right-click menu also offers **Copy Path**. Only paths
+that currently exist on disk are copied; new entries must be synchronized
+first. This operation does not change filess's file clipboard or selection.
+It requires a working Neovim clipboard provider for the `+` register. In other
+buffers, paste the path text with `"+p` (or plain `p` when using
+`clipboard=unnamedplus`).
+
 ## LSP file operations
 
 When a client advertises file-operation support, synchronization sends
@@ -202,7 +214,7 @@ branch. Directory previews and the clipboard panel use the same gutter icons.
 - Shift+click: range selection
 - Right click uses Neovim's native `PopUp` menu. In filess buffers it temporarily
   contains only filess actions, with no plugin prefix:
-  - `Open`, `Cut`, `Copy`, `Paste`, `Rename`, `Delete`, `New File`, `New Folder`
+  - `Open`, `Cut`, `Copy`, `Copy Path`, `Paste`, `Rename`, `Delete`, `New File`, `New Folder`
   - Default Neovim entries are restored when leaving a filess buffer
   - The menu is flat because console/TUI popup menus do not support submenus
 - Gutter clicks use the same actions as row clicks
@@ -213,7 +225,7 @@ Drag and drop is intentionally deferred.
 
 - Clipboard state is intentionally session-scoped; it is not persisted across
   explorer sessions or Neovim restarts.
-- There is no system clipboard integration for file entries.
+- The system clipboard receives path text, not file cut/copy operations.
 - No bookmarks, reveal-cwd, help window, or default directory explorer yet.
 - Linux is the primary target. Windows/macOS path edge cases are not yet
   hardened.
