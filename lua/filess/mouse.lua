@@ -103,68 +103,49 @@ local function rename_at_cursor(explorer)
   vim.cmd('startinsert!')
 end
 
-local native_menu_active = false
-local saved_mousemodel = nil
-
 local menu_items = {
-  { label = 'Filess:\\ Open', action = 'open' },
-  { label = 'Filess:\\ Cut', action = 'cut' },
-  { label = 'Filess:\\ Copy', action = 'copy' },
-  { label = 'Filess:\\ Paste', action = 'paste' },
-  { label = 'Filess:\\ Rename', action = 'rename' },
-  { label = 'Filess:\\ Delete', action = 'delete' },
-  { label = 'Filess:\\ New\\ File', action = 'new_file' },
-  { label = 'Filess:\\ New\\ Folder', action = 'new_folder' },
+  { label = 'Open', action = 'open' },
+  { label = 'Cut', action = 'cut' },
+  { label = 'Copy', action = 'copy' },
+  { label = 'Paste', action = 'paste' },
+  { label = 'Rename', action = 'rename' },
+  { label = 'Delete', action = 'delete' },
+  { label = 'New\\ File', action = 'new_file' },
+  { label = 'New\\ Folder', action = 'new_folder' },
 }
 
-local function add_menu_item(label, action)
-  vim.cmd(string.format(
-    'silent! nnoremenu <silent> PopUp.%s <Cmd>lua require("filess.mouse").native_action("%s")<CR>',
-    label, action))
+M.setup_menu = function()
+  -- Hidden menu used by the native :popup! context menu. Console popup menus
+  -- do not support submenus, so all items stay flat and have no plugin prefix.
+  vim.cmd('silent! aunmenu ]Filess')
+  vim.cmd('silent! aunmenu PopUp.Filess')
+  for _, item in ipairs(menu_items) do
+    vim.cmd(string.format(
+      'silent! nnoremenu <silent> ]Filess.%s <Cmd>lua require("filess.mouse").native_action("%s")<CR>',
+      item.label, item.action))
+  end
 end
 
-M.add_native_menu = function()
-  if not native_menu_active then
-    native_menu_active = true
-    if vim.o.mousemodel ~= 'popup_setpos' then
-      saved_mousemodel = vim.o.mousemodel
-      vim.o.mousemodel = 'popup_setpos'
+M.context_menu = function()
+  -- A buffer-local <RightMouse> mapping bypasses 'mousemodel' cursor
+  -- positioning, so place the cursor on the clicked entry first.
+  local pos = vim.fn.getmousepos()
+  if pos ~= nil and pos.winid ~= nil and pos.winid > 0 and pos.line ~= nil and pos.line > 0 then
+    local ok, buf = pcall(vim.api.nvim_win_get_buf, pos.winid)
+    local data = ok and state.view(buf) or nil
+    if data ~= nil then
+      vim.api.nvim_set_current_win(pos.winid)
+      local lnum = math.min(pos.line, vim.api.nvim_buf_line_count(buf))
+      pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
+      data.view.cursor = require('filess.view').tweak_cursor(pos.winid) or vim.api.nvim_win_get_cursor(pos.winid)
     end
   end
-
-  -- Console/TUI PopUp menus do not support submenus (vim/vim#7539), so these
-  -- are flat top-level items instead of a `Filess` submenu. Clear the old
-  -- submenu layout when reloading the plugin in the same session.
-  vim.cmd('silent! aunmenu PopUp.Filess')
-  for _, item in ipairs(menu_items) do add_menu_item(item.label, item.action) end
+  pcall(vim.cmd, 'popup! ]Filess')
 end
 
 M.remove_native_menu = function()
-  -- Also clear a legacy `Filess` submenu after an in-session plugin reload.
+  vim.cmd('silent! aunmenu ]Filess')
   vim.cmd('silent! aunmenu PopUp.Filess')
-  if not native_menu_active then return end
-  native_menu_active = false
-  for _, item in ipairs(menu_items) do
-    vim.cmd('silent! aunmenu PopUp.' .. item.label)
-  end
-  if saved_mousemodel ~= nil then
-    pcall(function() vim.o.mousemodel = saved_mousemodel end)
-    saved_mousemodel = nil
-  end
-end
-
-local function menu_present()
-  local info = vim.fn.menu_info('PopUp.Filess:\\ Paste')
-  return type(info) == 'table' and info.name ~= nil and info.name ~= ''
-end
-
-M.update_native_menu = function()
-  local data = state.view(vim.api.nvim_get_current_buf())
-  if data ~= nil and data.explorer.opts.options.mouse ~= false then
-    if not menu_present() then M.add_native_menu() end
-  else
-    M.remove_native_menu()
-  end
 end
 
 local function ensure_selection(explorer, meta)

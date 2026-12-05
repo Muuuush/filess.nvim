@@ -77,17 +77,27 @@ local function close(ex)
   local original = util.confirm
   util.confirm = function() return 1 end
   require('filess').close()
-  pcall(function() require('filess.mouse').remove_native_menu() end)
   util.confirm = original
 end
 
 require('filess').setup({
-  windows = { preview = false, width_focus = 25, width_nofocus = 12 },
-  clipboard = { width = 42 },
+  windows = { preview = false, width_focus = 25, width_nofocus = 12, width_clipboard = 42 },
   options = { permanent_delete = true },
 })
 vim.o.columns = 120
 vim.o.lines = 40
+
+-- Config defaults -----------------------------------------------------------
+section('config defaults')
+do
+  local config = require('filess.config')
+  check(config.defaults.windows.width_focus == 30, 'focused column default width is 30')
+  check(config.defaults.windows.width_clipboard == 50, 'clipboard width lives under windows')
+  check(config.defaults.mappings.toggle_clipboard == '+', 'clipboard toggle defaults to +')
+  check(config.defaults.mappings.trim_left == '<' and config.defaults.mappings.trim_right == '>',
+    'trim mappings default to < and >')
+  check(config.defaults.mappings.reset == '<BS>', 'reset defaults to Backspace')
+end
 
 -- Opening, layout, statuscolumn icons, preview -------------------------------
 section('open / layout / icons / preview')
@@ -371,9 +381,12 @@ do
 
   require('filess.clipboard').toggle_panel(ex)
   check(ex.clipboard.panel.win ~= nil, 'clipboard panel opens')
+  check(vim.api.nvim_win_get_config(ex.clipboard.panel.win).width == 42,
+    'clipboard panel uses windows.width_clipboard')
   local panel_lines = vim.api.nvim_buf_get_lines(ex.clipboard.panel.buf, 0, -1, false)
   check(panel_lines[1]:find('%[copy%]') ~= nil, 'panel lists copy entry')
-  require('filess.clipboard').close_panel(ex)
+  vim.api.nvim_feedkeys('+', 'x', false)
+  check(ex.clipboard.panel.win == nil, '+ closes the clipboard panel')
 
   go_in(ex, 'dst')
   require('filess.clipboard').paste(ex)
@@ -429,32 +442,31 @@ do
   close(ex)
 end
 
--- Native PopUp menu actions -------------------------------------------------
-section('native popup menu actions')
+-- Native context menu actions -----------------------------------------------
+section('native context menu actions')
 do
   local root = new_root('nativemenu')
   write_file(root .. '/src/a.txt', 'a')
   vim.fn.mkdir(root .. '/src/dst', 'p')
   local ex = open(root .. '/src')
   local mouse = require('filess.mouse')
-  check(vim.fn.menu_info('PopUp.Filess:\\ Paste').display == 'Filess: Paste', 'native PopUp menu is registered on open')
-  check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Filess')), 'native PopUp menu has no submenu')
-  check(vim.o.mousemodel == 'popup_setpos', 'native popup mouse model is active')
-  check(vim.tbl_isempty(vim.fn.maparg('<RightMouse>', 'n', false, true)),
-    'no custom right-click float mapping is installed')
+  check(vim.fn.menu_info(']Filess.Paste').display == 'Paste', 'native context menu item has no prefix')
+  check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Filess:\\ Paste')),
+    'context menu is not installed as prefixed PopUp items')
+  local right_click = false
+  for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(current_view(ex).buf, 'n')) do
+    if mapping.lhs == '<RightMouse>' then right_click = true end
+  end
+  check(right_click, 'right-click opens the filess context menu')
 
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
   go_in(ex, 'dst')
-  vim.cmd('emenu PopUp.Filess:\\ Paste')
+  vim.cmd('emenu ]Filess.Paste')
   local dst_lines = vim.api.nvim_buf_get_lines(current_view(ex).buf, 0, -1, false)
   check(#dst_lines == 1 and dst_lines[1]:find('a.txt') ~= nil, 'native menu Paste inserts clipboard entry')
   mouse.remove_native_menu()
-  check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Filess:\\ Paste')), 'native PopUp menu is removed')
-  vim.api.nvim_exec_autocmds('MenuPopup', {})
-  check(vim.fn.menu_info('PopUp.Filess:\\ Paste').display == 'Filess: Paste',
-    'MenuPopup restores the native menu before showing it')
-  mouse.remove_native_menu()
+  check(vim.tbl_isempty(vim.fn.menu_info(']Filess.Paste')), 'native context menu is removed')
   close(ex)
 end
 
@@ -627,6 +639,49 @@ do
     if mark[4].line_hl_group == 'FilessCut' then cut_hl = cut_hl + 1 end
   end
   check(cut_hl == 1, 'preview highlights the pending target')
+  close(ex)
+end
+
+-- Trim and reset -----------------------------------------------------------
+section('trim and reset windows')
+do
+  local root = new_root('trimreset')
+  write_file(root .. '/one/two/three/leaf.txt', 'leaf')
+  local ex = open(root)
+  local ex_mod = require('filess.explorer')
+  go_in(ex, 'one')
+  go_in(ex, 'two')
+  go_in(ex, 'three')
+  ex_mod.go_out()
+  check(#ex.branch == 4 and ex.depth_focus == 3, 'columns to both sides are open before trim')
+  ex_mod.trim_left(ex)
+  check(#ex.branch == 2 and ex.depth_focus == 1, 'trim left keeps the focused column and its child')
+  check(ex.branch[1] == util.norm(root .. '/one/two'), 'trim left makes the focused directory the root')
+  check(ex.branch[2] == util.norm(root .. '/one/two/three'), 'trim left keeps columns to the right')
+  check(#ex.windows == 2 and ex.win_by_depth[3] == nil, 'trim left closes columns to the left')
+  check(require('filess.explorer').current_view(ex).path == util.norm(root .. '/one/two'),
+    'trim left focuses the retained directory')
+
+  ex_mod.reset(ex)
+  check(#ex.branch == 1 and ex.branch[1] == util.norm(root), 'reset returns to the anchor directory')
+  check(ex.depth_focus == 1, 'reset focuses the anchor column')
+  check(ex.views[util.norm(root)].cursor[1] == 1, 'reset puts the cursor on the first entry')
+
+  go_in(ex, 'one')
+  go_in(ex, 'two')
+  go_in(ex, 'three')
+  check(#ex.branch == 4 and ex.depth_focus == 4, 'four columns are open before right trim')
+  ex_mod.go_out()
+  check(#ex.branch == 4 and ex.depth_focus == 3, 'go_out prepares a right trim')
+  ex_mod.trim_right(ex)
+  check(#ex.branch == 3 and ex.depth_focus == 3, 'trim right drops columns to the right')
+  check(ex.win_by_depth[4] == nil, 'trim right closes the stale window')
+
+  ex_mod.reset(ex)
+  local mappings = {}
+  for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(current_view(ex).buf, 'n')) do mappings[mapping.lhs] = true end
+  check(mappings['<lt>'] and mappings['>'] and mappings['<BS>'] and mappings['+'],
+    'trim, reset, and clipboard toggle mappings are installed')
   close(ex)
 end
 

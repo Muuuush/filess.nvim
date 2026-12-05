@@ -40,6 +40,18 @@ M.setup_buffer = function(buf, explorer)
     require('filess.explorer').go_out_plus()
   end, 'filess: go out and trim')
 
+  map(buf, 'n', mappings.trim_left, function(ex)
+    require('filess.explorer').trim_left(ex)
+  end, 'filess: trim left')
+
+  map(buf, 'n', mappings.trim_right, function(ex)
+    require('filess.explorer').trim_right(ex)
+  end, 'filess: trim right')
+
+  map(buf, 'n', mappings.reset, function(ex)
+    require('filess.explorer').reset(ex)
+  end, 'filess: reset')
+
   map(buf, 'n', mappings.sync, function(ex)
     require('filess.sync').synchronize()
   end, 'filess: synchronize')
@@ -67,6 +79,12 @@ M.setup_buffer = function(buf, explorer)
   map(buf, 'n', mappings.clear_selection, function(ex)
     require('filess.selection').clear(ex)
   end, 'filess: clear selection')
+
+  if config.options.mouse ~= false then
+    map(buf, 'n', mappings.context_menu, function(ex)
+      require('filess.mouse').context_menu()
+    end, 'filess: context menu')
+  end
 
   -- Visual line selection acts directly on the current range.
   map(buf, 'x', 'd', function(ex)

@@ -371,12 +371,14 @@ local function ensure_view(explorer, path)
   return view
 end
 
-M.ensure_windows = function(explorer)
+M.ensure_windows = function(explorer, opts)
   explorer = get_explorer(explorer)
   if explorer == nil or explorer.closing then return end
   if #explorer.branch == 0 then return end
 
-  for depth = 1, #explorer.branch - 1 do M.sync_cursor_and_branch(explorer, depth) end
+  if not (opts ~= nil and opts.skip_sync) then
+    for depth = 1, #explorer.branch - 1 do M.sync_cursor_and_branch(explorer, depth) end
+  end
   if #explorer.branch == 0 then return end
 
   local tabline, max_height = window_height()
@@ -476,6 +478,17 @@ local function focus_window(explorer)
   if is_valid_win(win) then
     pcall(vim.api.nvim_set_current_win, win)
   end
+end
+
+local function set_view_cursor(win, view)
+  if not is_valid_win(win) or view == nil or not view_mod.is_valid_buf(view.buf) then return end
+  local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
+  local cursor = view.cursor or { 1, 0 }
+  local lnum = clamp(cursor[1] or 1, 1, math.max(1, #lines))
+  local line = lines[lnum] or ''
+  local col = math.min(view_mod.name_offset(line), math.max(0, #line - 1))
+  pcall(vim.api.nvim_win_set_cursor, win, { lnum, col })
+  view.cursor = { lnum, col }
 end
 
 M.set_depth = function(explorer, depth, opts)
@@ -596,6 +609,60 @@ M.go_out_plus = function()
   M.refresh_decorations(explorer)
   focus_window(explorer)
   M.update_preview(explorer)
+end
+
+M.trim_left = function(explorer)
+  explorer = get_explorer(explorer)
+  if explorer == nil or explorer.depth_focus <= 1 then return end
+
+  local focused_view = explorer.views[explorer.branch[explorer.depth_focus]]
+  local focused_win = explorer.win_by_depth[explorer.depth_focus]
+  if focused_view ~= nil and is_valid_win(focused_win) then
+    focused_view.cursor = view_mod.tweak_cursor(focused_win) or vim.api.nvim_win_get_cursor(focused_win)
+  end
+
+  local branch = {}
+  for index = explorer.depth_focus, #explorer.branch do table.insert(branch, explorer.branch[index]) end
+  explorer.branch = branch
+  explorer.depth_focus = 1
+
+  M.ensure_windows(explorer, { skip_sync = true })
+  M.refresh_decorations(explorer)
+  local win = explorer.win_by_depth[1]
+  set_view_cursor(win, focused_view)
+  -- Reassert the focus after window/autocmd churn from closing the left side.
+  explorer.depth_focus = 1
+  if is_valid_win(win) then pcall(vim.api.nvim_set_current_win, win) end
+  M.update_preview(explorer)
+  M.update_window_titles(explorer)
+end
+
+M.trim_right = function(explorer)
+  explorer = get_explorer(explorer)
+  if explorer == nil then return end
+  for index = #explorer.branch, explorer.depth_focus + 1, -1 do explorer.branch[index] = nil end
+  M.ensure_windows(explorer, { skip_sync = true })
+  M.refresh_decorations(explorer)
+  focus_window(explorer)
+  M.update_preview(explorer)
+  M.update_window_titles(explorer)
+end
+
+M.reset = function(explorer)
+  explorer = get_explorer(explorer)
+  if explorer == nil then return end
+  explorer.branch = { explorer.anchor }
+  explorer.depth_focus = 1
+  for _, view in pairs(explorer.views) do view.cursor = { 1, 0 } end
+  local ok_selection, selection = pcall(require, 'filess.selection')
+  if ok_selection then selection.clear(explorer) end
+
+  M.ensure_windows(explorer)
+  M.refresh_decorations(explorer)
+  focus_window(explorer)
+  set_view_cursor(explorer.win_by_depth[1], explorer.views[explorer.anchor])
+  M.update_preview(explorer)
+  M.update_window_titles(explorer)
 end
 
 M.set_branch = function(paths, opts)
@@ -764,10 +831,6 @@ M.close = function(opts)
   if is_valid_win(explorer.target_window) then
     pcall(vim.api.nvim_set_current_win, explorer.target_window)
   end
-  if tabpage == vim.api.nvim_get_current_tabpage() then
-    local ok_mouse, mouse = pcall(require, 'filess.mouse')
-    if ok_mouse then mouse.update_native_menu() end
-  end
   explorer.closing = false
   return true
 end
@@ -916,8 +979,6 @@ M.open = function(path, opts)
   end
 
   M.update_preview(explorer)
-  local ok_mouse, mouse = pcall(require, 'filess.mouse')
-  if ok_mouse then mouse.update_native_menu() end
   util.event('FilessExplorerOpen', { explorer = explorer })
   return explorer
 end

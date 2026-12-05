@@ -13,14 +13,12 @@ its implementation were used as a reference and adapted (MIT).
 Setup ~
 >lua
   require('filess').setup({
-    clipboard = {
-      width = 50,
-    },
     windows = {
       preview = true,
-      width_focus = 50,
+      width_focus = 30,
       width_nofocus = 15,
       width_preview = 25,
+      width_clipboard = 50,
       max_number = math.huge,
       border = 'rounded',
     },
@@ -69,12 +67,16 @@ l       Go in / open file
 L       Go in and close
 h       Go out
 H       Go out and trim the right part of the branch
+<       Trim columns to the left of the focused one
+>       Trim columns to the right of the focused one
+<BS>    Reset to the anchor directory and first entry
 =       Synchronize
 R       Refresh from the filesystem
 dd      Cut current line(s) into the incremental clipboard
 yy      Copy current line(s) into the incremental clipboard
 p       Paste all available clipboard entries into the focused directory
-gC      Toggle the clipboard panel
++       Toggle the clipboard panel
+<RightMouse> Open the native filess context menu
 <Esc>   Clear multi-selection
 
 Visual mode:
@@ -103,7 +105,7 @@ diffing and cross-directory paste. Do not edit it manually.
 Incremental clipboard ~
 `dd` marks the current line as cut without removing it from the buffer. The
 line stays visible with a cut highlight and is listed in the clipboard panel
-(`gC`) together with reusable copies.
+(`+`) together with reusable copies.
 
 - A cut stays visible and tracked until synchronization.
 - Removing a pending cut clears the marker and removes the pasted target; the
@@ -112,7 +114,7 @@ line stays visible with a cut highlight and is listed in the clipboard panel
 - The clipboard is scoped to the current explorer session.
 - The panel opens top-right without taking focus, stays below explorer and
   preview windows, sizes its height to its entries, and shows entry icons.
-- Set `clipboard.width` in `setup()` to change panel width.
+- Set `windows.width_clipboard` in `setup()` to change panel width.
 
 A cut that is never pasted becomes a deletion when `=` is used, matching
 mini.files' cut semantics. Source files stay on disk until synchronization.
@@ -126,11 +128,10 @@ Mouse ~
 - Click parent column: go back
 - Ctrl+click: toggle multiple selection
 - Shift+click: range selection
-- Right click: native Neovim PopUp menu with flat `Filess:` items
+- Right click: native `:popup!` menu with only filess actions
   (Open / Cut / Copy / Paste / Rename / Delete / New File / New Folder).
+  Items have no plugin prefix; default Neovim menu entries are not included.
   Flat items are used because console/TUI popup menus do not support submenus.
-  The menu is registered while a filess buffer is active; `mousemodel` is
-  temporarily set to `popup_setpos`.
 - Gutter click: same as row click
 
 Enable mouse in Neovim (`mouse=a` or at least `mouse=n`) for the mouse layer.
@@ -151,7 +152,7 @@ Set `content.icons = false` to disable icons.
 ==============================================================================
                                                                 *filess-options*
 Options ~
-clipboard.width            Content width of the clipboard panel.
+windows.width_clipboard    Content width of the clipboard panel.
 
 windows.preview            Show a read-only preview of the entry under cursor.
 windows.width_focus        Content width of the focused column.
@@ -177,7 +178,7 @@ content.icons              Whether to show gutter icons.
 Known limitations ~
 - Clipboard is session-scoped and not persisted.
 - No system clipboard integration.
-- No bookmarks, trim, reveal-cwd, help window, or default directory explorer.
+- No bookmarks, reveal-cwd, help window, or default directory explorer.
 - No drag-and-drop yet.
 - Linux is the primary target.
 

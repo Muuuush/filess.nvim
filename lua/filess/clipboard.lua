@@ -482,7 +482,7 @@ local function panel_geometry(explorer, n_lines)
   local max_height = vim.o.lines - vim.o.cmdheight - (tabline == 1 and 1 or 0) - (has_statusline and 1 or 0) - 2
   max_height = math.max(1, max_height)
 
-  local width = explorer.opts.clipboard and explorer.opts.clipboard.width or 50
+  local width = explorer.opts.windows and explorer.opts.windows.width_clipboard or 50
   width = math.max(1, math.min(width, vim.o.columns - 2))
   local height = math.max(1, math.min(n_lines, max_height))
   local row = tabline
@@ -615,7 +615,10 @@ M.toggle_panel = function(explorer)
     vim.keymap.set('n', lhs, function() fn() end, { buffer = buf, silent = true, nowait = true, desc = desc })
   end
   map('q', function() close_panel_impl(explorer) end, 'filess: close clipboard')
-  map('gC', function() close_panel_impl(explorer) end, 'filess: close clipboard')
+  local toggle = explorer.opts.mappings and explorer.opts.mappings.toggle_clipboard
+  if toggle ~= nil and toggle ~= '' then
+    map(toggle, function() close_panel_impl(explorer) end, 'filess: close clipboard')
+  end
   map('d', function() panel_remove(explorer) end, 'filess: remove clipboard entry')
   map('D', function() panel_clear(explorer) end, 'filess: clear clipboard')
   map('<Esc>', function() close_panel_impl(explorer) end, 'filess: close clipboard')

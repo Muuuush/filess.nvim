@@ -6,15 +6,13 @@ M.defaults = {
     sort = nil,
     icons = true,
   },
-  clipboard = {
-    width = 50,
-  },
   windows = {
     max_number = math.huge,
     preview = true,
-    width_focus = 50,
+    width_focus = 30,
     width_nofocus = 15,
     width_preview = 25,
+    width_clipboard = 50,
     border = 'rounded',
   },
   options = {
@@ -29,12 +27,16 @@ M.defaults = {
     go_in_plus = 'L',
     go_out = 'h',
     go_out_plus = 'H',
+    trim_left = '<',
+    trim_right = '>',
+    reset = '<BS>',
     sync = '=',
     refresh = 'R',
     cut = 'dd',
     copy = 'yy',
     paste = 'p',
-    toggle_clipboard = 'gC',
+    toggle_clipboard = '+',
+    context_menu = '<RightMouse>',
     clear_selection = '<Esc>',
   },
 }
@@ -51,8 +53,8 @@ M.normalize = function(opts)
   config.windows.width_focus = math.max(8, config.windows.width_focus)
   config.windows.width_nofocus = math.max(6, config.windows.width_nofocus)
   config.windows.width_preview = math.max(8, config.windows.width_preview)
-  if type(config.clipboard.width) ~= 'number' then config.clipboard.width = 50 end
-  config.clipboard.width = math.max(20, math.floor(config.clipboard.width))
+  if type(config.windows.width_clipboard) ~= 'number' then config.windows.width_clipboard = 50 end
+  config.windows.width_clipboard = math.max(20, math.floor(config.windows.width_clipboard))
   return config
 end
 

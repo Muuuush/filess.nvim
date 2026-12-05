@@ -38,14 +38,12 @@ With `lazy.nvim`:
 
 ```lua
 require('filess').setup({
-  clipboard = {
-    width = 50,
-  },
   windows = {
     preview = true,
-    width_focus = 50,
+    width_focus = 30,
     width_nofocus = 15,
     width_preview = 25,
+    width_clipboard = 50,
     max_number = math.huge,
     border = 'rounded',
   },
@@ -66,12 +64,16 @@ require('filess').setup({
     go_in_plus = 'L',
     go_out = 'h',
     go_out_plus = 'H',
+    trim_left = '<',
+    trim_right = '>',
+    reset = '<BS>',
     sync = '=',
     refresh = 'R',
     cut = 'dd',
     copy = 'yy',
     paste = 'p',
-    toggle_clipboard = 'gC',
+    toggle_clipboard = '+',
+    context_menu = '<RightMouse>',
     clear_selection = '<Esc>',
   },
 })
@@ -136,11 +138,11 @@ available entries into the focused directory.
   source line was already there and is not recreated
 - Copy entries remain reusable until manually removed
 - The clipboard is scoped to the current explorer session
-- `gC` toggles the clipboard panel
+- `+` toggles the clipboard panel
 - The panel opens in the top-right without stealing focus, sits below the
   explorer/preview windows, sizes its height to the entries, and shows file icons
-- Configure its width with `clipboard.width` in `setup()`
-- In the panel: `d` removes an entry, `D` clears everything, `q` closes
+- Configure its width with `windows.width_clipboard` in `setup()`
+- In the panel: `d` removes an entry, `D` clears everything, `q` or `+` closes
 
 `=` after pasting cut entries produces moves. Cut entries that are never pasted
 become deletions, matching mini.files' cut semantics. Source files stay on disk
@@ -167,11 +169,10 @@ branch. Directory previews and the clipboard panel use the same gutter icons.
 - Click a parent column: go back to that column
 - Ctrl+click: toggle multi-selection
 - Shift+click: range selection
-- Right click uses Neovim's native `PopUp` menu with flat items:
-  - `Filess: Open`, `Cut`, `Copy`, `Paste`, `Rename`, `Delete`, `New File`, `New Folder`
-  - Flat items are used because console/TUI popup menus do not support submenus
-  - The menu is registered while a filess buffer is active and removed on close
-  - `mousemodel` is temporarily `popup_setpos` while the menu is active
+- Right click opens a native `:popup!` menu containing only filess actions:
+  - `Open`, `Cut`, `Copy`, `Paste`, `Rename`, `Delete`, `New File`, `New Folder`
+  - Items have no plugin prefix and default Neovim menu entries are not mixed in
+  - The menu is flat because console/TUI popup menus do not support submenus
 - Gutter clicks use the same actions as row clicks
 
 Drag and drop is intentionally deferred.
@@ -181,8 +182,7 @@ Drag and drop is intentionally deferred.
 - Clipboard state is intentionally session-scoped; it is not persisted across
   explorer sessions or Neovim restarts.
 - There is no system clipboard integration for file entries.
-- No bookmarks, trim left/right, reveal-cwd, help window, or default directory
-  explorer yet.
+- No bookmarks, reveal-cwd, help window, or default directory explorer yet.
 - LSP `willCreateFiles` / `willDeleteFiles` / `willRenameFiles` and their
   `did*` counterparts are implemented for clients advertising file-operation
   capabilities.
