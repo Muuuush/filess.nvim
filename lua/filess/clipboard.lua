@@ -330,19 +330,13 @@ local function view_for_entry(explorer, entry)
   return explorer.views[entry.source_dir]
 end
 
-local function target_instance_row(entry)
-  if entry.target_instance == nil or entry.target_buf == nil or not vim.api.nvim_buf_is_valid(entry.target_buf) then return nil end
-  local row = line_index.get_instance(entry.target_buf, entry.target_instance)
-  return row
-end
-
 local function target_line_at_mark(explorer, entry)
   local data = state.view(entry.target_buf)
   local target = data and data.view
   if target == nil or not view_mod.is_valid_buf(target.buf) then return nil end
   view_mod.refresh_meta(explorer, target)
 
-  local row = target_instance_row(entry)
+  local row = entry.target_instance and line_index.get_instance(entry.target_buf, entry.target_instance)
   if row ~= nil and row <= vim.api.nvim_buf_line_count(target.buf) then
     local meta = target.meta[row]
     if meta ~= nil and meta.path_id == entry.path_id then return row, target end
@@ -364,25 +358,10 @@ local function target_line_at_mark(explorer, entry)
 end
 
 local function remove_target_line(explorer, entry)
-  if not entry.pasted or entry.target_buf == nil or not vim.api.nvim_buf_is_valid(entry.target_buf) then return end
-  local data = state.view(entry.target_buf)
-  if data == nil or data.view == nil then return end
-  local target = data.view
-
-  if entry.target_instance ~= nil then
-    local marked = target_line_at_mark(explorer, entry)
-    if marked ~= nil then view_mod.delete_lines(explorer, target, { marked }) end
-    return
-  end
-
-  view_mod.refresh_meta(explorer, target)
-  local matches = {}
-  for lnum, meta in ipairs(target.meta) do
-    if meta.path_id == entry.path_id then table.insert(matches, lnum) end
-  end
-  -- Fallback for entries pasted before target marks existed. Remove the last
-  -- matching line, which is the most recently pasted one.
-  if #matches > 0 then view_mod.delete_lines(explorer, target, { matches[#matches] }) end
+  if not entry.pasted or entry.target_instance == nil or entry.target_buf == nil
+    or not vim.api.nvim_buf_is_valid(entry.target_buf) then return end
+  local marked, target = target_line_at_mark(explorer, entry)
+  if marked ~= nil then view_mod.delete_lines(explorer, target, { marked }) end
 end
 
 local function restore_source(explorer, entry)
@@ -462,17 +441,7 @@ M.reconcile = function(explorer)
     if entry.op == 'cut' and entry.pasted then
       -- The destination line disappeared (usually via `u` in the target
       -- buffer): the cut becomes available for another paste.
-      local target = entry.target_buf and state.view(entry.target_buf)
-      local target_ok = target ~= nil and target.view ~= nil and view_mod.is_valid_buf(target.view.buf)
-      local exists
-      if target_ok then
-        if entry.target_instance ~= nil then
-          exists = target_line_at_mark(explorer, entry) ~= nil
-        else
-          view_mod.refresh_meta(explorer, target.view)
-          exists = view_mod.find_line_by_path_id(target.view, entry.path_id) ~= nil
-        end
-      end
+      local exists = entry.target_instance ~= nil and target_line_at_mark(explorer, entry) ~= nil
       if not exists then
         entry.pasted, entry.target_buf, entry.target_dir, entry.target_instance = false, nil, nil, nil
         changed = true

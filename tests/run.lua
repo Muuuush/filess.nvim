@@ -620,6 +620,8 @@ do
   check(cut_index ~= nil, 'cut entry still tracked as pending')
   check(require('filess.clipboard').remove_entry(ex, cut_index) == true, 'remove pending cut entry')
   check(util.exists(root .. '/src/a.txt'), 'removing cut entry restores source file line')
+  local remaining = vim.api.nvim_buf_get_lines(current_view(ex).buf, 0, -1, false)
+  check(#remaining == 1 and remaining[1] == 'a.txt', 'removing cut preserves the existing copy target')
   local src_view = ex.views[ex.anchor]
   local _, meta = line_of(src_view, 'a.txt')
   check(meta ~= nil, 'source line restored in buffer')

@@ -1,6 +1,5 @@
 -- Hidden per-line identity stored as extmarks. The buffer text contains only
--- file names; this keeps editing, mouse positioning, and conceal behavior out
--- of the metadata.
+-- file names, so editing and mouse positions use the visible text directly.
 --
 -- Range extmarks invalidate when their whole line is deleted, which gives a
 -- reliable deletion. Replacing the whole line also invalidates the mark, so
@@ -132,11 +131,6 @@ M.get_instance = function(buf, instance)
   return lnum, instance_path[instance]
 end
 
-M.path = function(instance)
-  if instance == nil then return nil end
-  return instance_path[instance]
-end
-
 M.clear_buffer = function(buf)
   if buf == nil or not vim.api.nvim_buf_is_valid(buf) then return end
   for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})) do
@@ -144,15 +138,6 @@ M.clear_buffer = function(buf)
   end
   pcall(vim.api.nvim_buf_clear_namespace, buf, ns, 0, -1)
   instance_rows[buf] = {}
-end
-
-M.clear_line = function(buf, lnum)
-  if buf == nil or not vim.api.nvim_buf_is_valid(buf) then return end
-  for _, mark in ipairs(line_marks(buf, lnum)) do
-    instance_path[mark[1]] = nil
-    pcall(vim.api.nvim_buf_del_extmark, buf, ns, mark[1])
-  end
-  rebuild_rows(buf)
 end
 
 return M
