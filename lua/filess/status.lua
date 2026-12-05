@@ -508,7 +508,6 @@ local function open(explorer)
     title_pos = 'center',
     zindex = 40,
   })
-  vim.wo[win].wrap = false
   vim.wo[win].signcolumn = show_icons and 'yes:1' or 'no'
   vim.wo[win].statuscolumn = show_icons and '%s' or ''
   vim.wo[win].number = false
