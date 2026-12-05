@@ -559,11 +559,12 @@ local function panel_geometry(explorer, n_lines)
   local max_height = vim.o.lines - vim.o.cmdheight - (tabline == 1 and 1 or 0) - (has_statusline and 1 or 0) - 2
   max_height = math.max(1, max_height)
 
+  local border = explorer.opts.windows.border == 'none' and 0 or 2
   local width = explorer.opts.windows and explorer.opts.windows.width_clipboard or 50
-  width = math.max(1, math.min(width, vim.o.columns - 2))
+  width = math.max(1, math.min(width, vim.o.columns - border))
   local height = math.max(1, math.min(n_lines, max_height))
   local row = tabline
-  local col = math.max(0, vim.o.columns - width - 2)
+  local col = math.max(0, vim.o.columns - width - border)
   return { width = width, height = height, row = row, col = col }
 end
 
@@ -603,6 +604,7 @@ M.refresh_panel = function(explorer)
     config.title = { { panel_statusline(explorer), 'FilessTitle' } }
     config.row, config.col = geometry.row, geometry.col
     config.width, config.height = geometry.width, geometry.height
+    config.border = explorer.opts.windows.border
     vim.wo[panel.win].signcolumn = show_icons and 'yes:1' or 'no'
     vim.wo[panel.win].statuscolumn = show_icons and '%s' or ''
     pcall(vim.api.nvim_win_set_config, panel.win, config)
@@ -678,7 +680,7 @@ open_panel = function(explorer)
     width = geometry.width,
     height = geometry.height,
     style = 'minimal',
-    border = 'rounded',
+    border = explorer.opts.windows.border,
     title = { { panel_statusline(explorer), 'FilessTitle' } },
     title_pos = 'center',
     zindex = 40,

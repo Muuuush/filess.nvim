@@ -163,7 +163,8 @@ Other behavior:
 - The clipboard is scoped to the current explorer session
 - The panel opens in the top-right without stealing focus, sits below the
   explorer/preview windows, sizes its height to the entries, and shows file icons
-- Configure its width with `windows.width_clipboard` in `setup()`
+- Configure its width and border with `windows.width_clipboard` and
+  `windows.border` in `setup()`
 - Start with incremental mode enabled by setting
   `options.incremental_clipboard = true` in `setup()`
 - In the panel: `d` removes an entry, `D` clears everything with confirmation,

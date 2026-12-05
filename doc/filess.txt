@@ -127,7 +127,8 @@ together with reusable copies.
 - The clipboard is scoped to the current explorer session.
 - The panel opens top-right without taking focus, stays below explorer and
   preview windows, sizes its height to its entries, and shows entry icons.
-- Set `windows.width_clipboard` in `setup()` to change panel width.
+- Set `windows.width_clipboard` and `windows.border` in `setup()` to change
+  panel width and border.
 - Set `options.incremental_clipboard = true` to start with incremental mode
   enabled (the default is disabled).
 - In the panel: `d` removes an entry, `D` clears with confirmation, `q` or

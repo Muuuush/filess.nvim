@@ -38,9 +38,9 @@ local function new_root(name)
   return root
 end
 
-local function open(path)
+local function open(path, opts)
   local ok, err = pcall(function() require('filess').close() end)
-  local ex = require('filess').open(path)
+  local ex = require('filess').open(path, opts)
   assert(ex ~= nil, 'failed to open ' .. tostring(path))
   return ex
 end
@@ -625,6 +625,23 @@ do
   local src_view = ex.views[ex.anchor]
   local _, meta = line_of(src_view, 'a.txt')
   check(meta ~= nil, 'source line restored in buffer')
+  close(ex)
+end
+
+-- Clipboard panel border follows windows.border ------------------------------
+section('clipboard panel border')
+do
+  local root = new_root('clipborder')
+  write_file(root .. '/a.txt', 'a')
+  local ex = open(root, { windows = { border = 'double' } })
+  select_name(ex, 'a.txt')
+  require('filess.clipboard').copy(ex)
+  local border = vim.api.nvim_win_get_config(ex.clipboard.panel.win).border
+  check(border[1] == '╔' and border[2] == '═', 'clipboard panel uses windows.border')
+  ex.opts.windows.border = 'single'
+  require('filess.clipboard').refresh_panel(ex)
+  border = vim.api.nvim_win_get_config(ex.clipboard.panel.win).border
+  check(border[1] == '┌' and border[2] == '─', 'panel border follows runtime config changes')
   close(ex)
 end
 
