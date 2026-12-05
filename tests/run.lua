@@ -94,6 +94,8 @@ do
   check(config.defaults.windows.width_focus == 30, 'focused column default width is 30')
   check(config.defaults.windows.width_clipboard == 50, 'clipboard width lives under windows')
   check(config.defaults.mappings.toggle_clipboard == '+', 'clipboard toggle defaults to +')
+  check(config.defaults.mappings.clear_clipboard == '-', 'clipboard clear defaults to -')
+  check(config.defaults.options.incremental_clipboard == true, 'incremental clipboard defaults to on')
   check(config.defaults.mappings.trim_left == '<' and config.defaults.mappings.trim_right == '>',
     'trim mappings default to < and >')
   check(config.defaults.mappings.reset == '<BS>', 'reset defaults to Backspace')
@@ -461,15 +463,22 @@ do
   require('filess.clipboard').copy(ex)
   local entries = require('filess.clipboard').get_entries(ex)
   check(#entries == 1 and entries[1].op == 'copy', 'copy entry recorded')
-
-  require('filess.clipboard').toggle_panel(ex)
-  check(ex.clipboard.panel.win ~= nil, 'clipboard panel opens')
+  check(ex.clipboard.panel.win ~= nil, 'clipboard panel opens automatically after copy')
   check(vim.api.nvim_win_get_config(ex.clipboard.panel.win).width == 42,
     'clipboard panel uses windows.width_clipboard')
   local panel_lines = vim.api.nvim_buf_get_lines(ex.clipboard.panel.buf, 0, -1, false)
   check(panel_lines[1]:find('%[copy%]') ~= nil, 'panel lists copy entry')
+  check(ex.clipboard.incremental == true, 'incremental clipboard is on by default')
   vim.api.nvim_feedkeys('+', 'x', false)
-  check(ex.clipboard.panel.win == nil, '+ closes the clipboard panel')
+  check(ex.clipboard.incremental == false, '+ disables incremental clipboard')
+  check(ex.clipboard.panel.win ~= nil, 'panel stays open while the clipboard is non-empty')
+  vim.api.nvim_feedkeys('+', 'x', false)
+  check(ex.clipboard.incremental == true, '+ enables incremental clipboard again')
+  require('filess.clipboard').toggle_panel(ex)
+  check(ex.clipboard.panel.win == nil, 'the panel can still be closed manually')
+  select_name(ex, 'a.txt')
+  require('filess.clipboard').copy(ex)
+  check(ex.clipboard.panel.win ~= nil, 'a new entry reopens the panel')
 
   go_in(ex, 'dst')
   require('filess.clipboard').paste(ex)
@@ -500,6 +509,55 @@ do
   local src_view = ex.views[ex.anchor]
   local _, meta = line_of(src_view, 'a.txt')
   check(meta ~= nil, 'source line restored in buffer')
+  close(ex)
+end
+
+-- Clipboard mode toggle and clear --------------------------------------------
+section('clipboard mode toggle and clear')
+do
+  local root = new_root('clipmode')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  local ex = open(root)
+  local clipboard = require('filess.clipboard')
+
+  check(ex.clipboard.incremental == true, 'incremental mode starts enabled')
+
+  select_name(ex, 'a.txt')
+  clipboard.copy(ex)
+  check(#clipboard.get_entries(ex) == 1, 'first copy is recorded')
+  check(ex.clipboard.panel.win ~= nil, 'panel opens when the clipboard becomes non-empty')
+
+  select_name(ex, 'b.txt')
+  clipboard.copy(ex)
+  check(#clipboard.get_entries(ex) == 2, 'incremental mode accumulates entries')
+
+  clipboard.toggle_incremental(ex)
+  local entries = clipboard.get_entries(ex)
+  check(ex.clipboard.incremental == false, 'toggle disables incremental mode')
+  check(#entries == 1 and entries[1].name == 'b.txt',
+    'disabling keeps only the latest batch')
+  check(ex.clipboard.panel.win ~= nil, 'panel stays open while non-empty')
+
+  select_name(ex, 'a.txt')
+  clipboard.copy(ex)
+  entries = clipboard.get_entries(ex)
+  check(#entries == 1 and entries[1].name == 'a.txt',
+    'non-incremental copy replaces the previous entry')
+  check(ex.clipboard.panel.win ~= nil, 'replacement keeps the panel open')
+
+  check(clipboard.remove_entry(ex, 1) == true, 'removing the last entry succeeds')
+  check(#clipboard.get_entries(ex) == 0, 'removing the last entry empties the clipboard')
+  check(ex.clipboard.panel.win == nil, 'removing the last entry closes the panel')
+
+  select_name(ex, 'a.txt')
+  clipboard.copy(ex)
+  check(ex.clipboard.panel.win ~= nil, 'copying again reopens the panel')
+  clipboard.clear_all(ex)
+  check(#clipboard.get_entries(ex) == 0, '- clears every entry')
+  check(ex.clipboard.panel.win == nil, 'clearing the clipboard closes the panel')
+  clipboard.clear_all(ex)
+  check(ex.clipboard.panel.win == nil, 'clearing an empty clipboard is harmless')
   close(ex)
 end
 
@@ -826,8 +884,8 @@ do
   ex_mod.reset(ex)
   local mappings = {}
   for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(current_view(ex).buf, 'n')) do mappings[mapping.lhs] = true end
-  check(mappings['<lt>'] and mappings['>'] and mappings['<BS>'] and mappings['+'],
-    'trim, reset, and clipboard toggle mappings are installed')
+  check(mappings['<lt>'] and mappings['>'] and mappings['<BS>'] and mappings['+'] and mappings['-'],
+    'trim, reset, and clipboard mappings are installed')
   close(ex)
 end
 

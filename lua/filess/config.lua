@@ -20,6 +20,7 @@ M.defaults = {
     confirm_delete_only = true,
     lsp_timeout = 1000,
     mouse = true,
+    incremental_clipboard = true,
   },
   mappings = {
     close = 'q',
@@ -36,6 +37,7 @@ M.defaults = {
     copy = 'yy',
     paste = 'p',
     toggle_clipboard = '+',
+    clear_clipboard = '-',
     clear_selection = '<Esc>',
   },
 }

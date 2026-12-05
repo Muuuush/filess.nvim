@@ -76,7 +76,7 @@ M.setup = function(opts)
   set_command('FilessClose', function() M.close() end, 'Close filess file explorer')
   set_command('FilessToggle', function() M.toggle() end, 'Toggle filess file explorer')
   set_command('FilessSync', function() M.synchronize() end, 'Synchronize filess file explorer')
-  set_command('FilessClipboard', function() M.clipboard() end, 'Toggle filess clipboard')
+  set_command('FilessClipboard', function() M.clipboard() end, 'Toggle filess clipboard panel')
 
   return M
 end

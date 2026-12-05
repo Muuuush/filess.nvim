@@ -8,10 +8,22 @@ local M = {}
 
 local ns_panel = vim.api.nvim_create_namespace('filess_clipboard')
 
+-- Forward declarations for helpers used by the entry management functions.
+local remove_entry_impl
+local clear_entries_impl
+local close_panel_impl
+local open_panel
+
 local function ensure(explorer)
   explorer.clipboard = explorer.clipboard or {}
   explorer.clipboard.entries = explorer.clipboard.entries or {}
   explorer.clipboard.panel = explorer.clipboard.panel or {}
+  if explorer.clipboard.incremental == nil then
+    local configured = explorer.opts and explorer.opts.options
+      and explorer.opts.options.incremental_clipboard
+    explorer.clipboard.incremental = configured ~= false
+  end
+  explorer.clipboard.batch_seq = explorer.clipboard.batch_seq or 0
   return explorer.clipboard
 end
 
@@ -44,55 +56,81 @@ end
 
 local function add_cut_entries(explorer, items)
   local clipboard = ensure(explorer)
-  local added = 0
+  local candidates = {}
   for _, item in ipairs(items) do
     local meta = item.meta
     if meta ~= nil and meta.path_id ~= nil and not meta.is_blank then
-      local _, existing_index = find_entry(explorer, meta.path_id, 'copy')
-      if existing_index ~= nil then table.remove(clipboard.entries, existing_index) end
-      if find_entry(explorer, meta.path_id, 'cut') == nil then
-        table.insert(clipboard.entries, {
-          op = 'cut',
-          path_id = meta.path_id,
-          path = meta.path,
-          name = meta.name,
-          is_dir = meta.is_dir,
-          is_link = meta.is_link,
-          line = item.line,
-          source_buf = item.view.buf,
-          source_dir = item.view.path,
-          pasted = false,
-        })
-        added = added + 1
-      end
+      table.insert(candidates, item)
     end
   end
+  if #candidates == 0 then return 0 end
+
+  -- Non-incremental mode keeps one batch at a time.
+  if not clipboard.incremental then clear_entries_impl(explorer) end
+
+  local batch = clipboard.batch_seq + 1
+  local added = 0
+  for _, item in ipairs(candidates) do
+    local meta = item.meta
+    local _, existing_index = find_entry(explorer, meta.path_id, 'copy')
+    if existing_index ~= nil then table.remove(clipboard.entries, existing_index) end
+    if find_entry(explorer, meta.path_id, 'cut') == nil then
+      table.insert(clipboard.entries, {
+        op = 'cut',
+        path_id = meta.path_id,
+        path = meta.path,
+        name = meta.name,
+        is_dir = meta.is_dir,
+        is_link = meta.is_link,
+        line = item.line,
+        source_buf = item.view.buf,
+        source_dir = item.view.path,
+        pasted = false,
+        batch = batch,
+      })
+      added = added + 1
+    end
+  end
+  if added > 0 then clipboard.batch_seq = batch end
 
   return added
 end
 
 local function add_copy_entries(explorer, items)
   local clipboard = ensure(explorer)
-  local added = 0
+  local candidates = {}
   for _, item in ipairs(items) do
     local meta = item.meta
     if meta ~= nil and meta.path_id ~= nil and not meta.is_blank then
-      if find_entry(explorer, meta.path_id) == nil then
-        table.insert(clipboard.entries, {
-          op = 'copy',
-          path_id = meta.path_id,
-          path = meta.path,
-          name = meta.name,
-          is_dir = meta.is_dir,
-          is_link = meta.is_link,
-          line = item.line,
-          source_buf = item.view.buf,
-          source_dir = item.view.path,
-        })
-        added = added + 1
-      end
+      table.insert(candidates, item)
     end
   end
+  if #candidates == 0 then return 0 end
+
+  -- Non-incremental mode keeps one batch at a time.
+  if not clipboard.incremental then clear_entries_impl(explorer) end
+
+  local batch = clipboard.batch_seq + 1
+  local added = 0
+  for _, item in ipairs(candidates) do
+    local meta = item.meta
+    if find_entry(explorer, meta.path_id) == nil then
+      table.insert(clipboard.entries, {
+        op = 'copy',
+        path_id = meta.path_id,
+        path = meta.path,
+        name = meta.name,
+        is_dir = meta.is_dir,
+        is_link = meta.is_link,
+        line = item.line,
+        source_buf = item.view.buf,
+        source_dir = item.view.path,
+        batch = batch,
+      })
+      added = added + 1
+    end
+  end
+  if added > 0 then clipboard.batch_seq = batch end
   return added
 end
 
@@ -113,7 +151,7 @@ M.cut = function(explorer)
   local explorer_mod = require('filess.explorer')
   explorer_mod.update_window_titles(explorer)
   explorer_mod.update_preview(explorer)
-  M.refresh_panel(explorer)
+  M.auto_open_panel(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: cut %d item(s)', added))
 end
@@ -128,7 +166,7 @@ M.copy = function(explorer)
   if #items == 0 then return notify_empty('copy') end
   local added = add_copy_entries(explorer, items)
   selection.clear(explorer)
-  M.refresh_panel(explorer)
+  M.auto_open_panel(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: copied %d item(s)', added))
 end
@@ -164,7 +202,7 @@ M.cut_visual = function(explorer)
   pcall(vim.cmd, 'normal! \27')
   if #items == 0 then return notify_empty('cut') end
   local added = add_cut_entries(explorer, items)
-  M.refresh_panel(explorer)
+  M.auto_open_panel(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: cut %d item(s)', added))
 end
@@ -177,7 +215,7 @@ M.copy_visual = function(explorer)
   pcall(vim.cmd, 'normal! \27')
   if #items == 0 then return notify_empty('copy') end
   local added = add_copy_entries(explorer, items)
-  M.refresh_panel(explorer)
+  M.auto_open_panel(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: copied %d item(s)', added))
 end
@@ -362,7 +400,7 @@ local function restore_source(explorer, entry)
   return true
 end
 
-local function remove_entry_impl(explorer, index)
+remove_entry_impl = function(explorer, index)
   local clipboard = ensure(explorer)
   local entry = clipboard.entries[index]
   if entry == nil then return false end
@@ -376,6 +414,42 @@ local function remove_entry_impl(explorer, index)
   end
   table.remove(clipboard.entries, index)
   return true
+end
+
+clear_entries_impl = function(explorer)
+  local clipboard = ensure(explorer)
+  for index = #clipboard.entries, 1, -1 do
+    local entry = clipboard.entries[index]
+    -- A missing source view only means the cut is cancelled; dropping the
+    -- entry is still safe because the source file was never removed.
+    if not remove_entry_impl(explorer, index) then
+      if entry.op == 'cut' and entry.pasted then
+        pcall(remove_target_line, explorer, entry)
+      end
+      table.remove(clipboard.entries, index)
+    end
+  end
+end
+
+local function trim_to_latest_batch(explorer)
+  local clipboard = ensure(explorer)
+  local latest = -1
+  for _, entry in ipairs(clipboard.entries) do
+    local batch = entry.batch or 0
+    if batch > latest then latest = batch end
+  end
+  if latest < 0 then return end
+  for index = #clipboard.entries, 1, -1 do
+    if (clipboard.entries[index].batch or 0) < latest then
+      local entry = clipboard.entries[index]
+      if not remove_entry_impl(explorer, index) then
+        if entry.op == 'cut' and entry.pasted then
+          pcall(remove_target_line, explorer, entry)
+        end
+        table.remove(clipboard.entries, index)
+      end
+    end
+  end
 end
 
 M.reconcile = function(explorer)
@@ -436,6 +510,21 @@ M.remove_entry = function(explorer, index)
   return ok
 end
 
+M.clear_all = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return false end
+  local clipboard = ensure(explorer)
+  if #clipboard.entries == 0 then
+    M.refresh_panel(explorer)
+    return false
+  end
+  clear_entries_impl(explorer)
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+  util.notify('filess: clipboard cleared')
+  return true
+end
+
 M.clear = function(explorer)
   explorer = explorer or state.active()
   if explorer == nil then return end
@@ -443,9 +532,22 @@ M.clear = function(explorer)
   if #clipboard.entries == 0 then return end
   local choice = util.confirm('Clear filess clipboard?', '&Yes\n&No', 2)
   if choice ~= 1 then return end
-  for index = #clipboard.entries, 1, -1 do remove_entry_impl(explorer, index) end
-  M.refresh_panel(explorer)
+  M.clear_all(explorer)
+end
+
+M.toggle_incremental = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return end
+  local clipboard = ensure(explorer)
+  clipboard.incremental = not clipboard.incremental
+  if not clipboard.incremental then trim_to_latest_batch(explorer) end
+  M.auto_open_panel(explorer)
   refresh_decor(explorer)
+  if clipboard.incremental then
+    util.notify('filess: incremental clipboard enabled')
+  else
+    util.notify('filess: incremental clipboard disabled (latest entry only)')
+  end
 end
 
 M.get_entries = function(explorer)
@@ -464,7 +566,6 @@ end
 local function panel_lines(explorer)
   local clipboard = ensure(explorer)
   local lines = {}
-  if #clipboard.entries == 0 then return { '(clipboard empty)' } end
   for _, entry in ipairs(clipboard.entries) do
     local label
     if entry.op == 'cut' then
@@ -480,7 +581,8 @@ end
 
 local function panel_statusline(explorer)
   local clipboard = ensure(explorer)
-  return string.format(' Clipboard (%d) ', #clipboard.entries)
+  local mode = clipboard.incremental and 'inc' or 'single'
+  return string.format(' Clipboard (%d) [%s] ', #clipboard.entries, mode)
 end
 
 local function panel_geometry(explorer, n_lines)
@@ -507,6 +609,10 @@ M.refresh_panel = function(explorer)
   local clipboard = ensure(explorer)
   local panel = clipboard.panel or {}
   if panel.buf == nil or not vim.api.nvim_buf_is_valid(panel.buf) then return end
+  if #clipboard.entries == 0 then
+    close_panel_impl(explorer)
+    return
+  end
   vim.bo[panel.buf].modifiable = true
   local lines = panel_lines(explorer)
   vim.api.nvim_buf_set_lines(panel.buf, 0, -1, false, lines)
@@ -540,7 +646,7 @@ M.refresh_panel = function(explorer)
   end
 end
 
-local function close_panel_impl(explorer)
+close_panel_impl = function(explorer)
   local clipboard = ensure(explorer)
   local panel = clipboard.panel
   if panel == nil then return end
@@ -574,18 +680,19 @@ local function panel_clear(explorer)
   if #clipboard.entries == 0 then return end
   local choice = util.confirm('Clear filess clipboard?', '&Yes\n&No', 2)
   if choice ~= 1 then return end
-  for index = #clipboard.entries, 1, -1 do remove_entry_impl(explorer, index) end
-  M.refresh_panel(explorer)
-  refresh_decor(explorer)
+  M.clear_all(explorer)
 end
 
-M.toggle_panel = function(explorer)
-  explorer = explorer or state.active()
-  if explorer == nil then return end
+local function panel_is_open(explorer)
+  local panel = ensure(explorer).panel
+  return panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win)
+end
+
+open_panel = function(explorer)
   local clipboard = ensure(explorer)
-  local panel = clipboard.panel
-  if panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win) then
-    close_panel_impl(explorer)
+  if #clipboard.entries == 0 then return end
+  if panel_is_open(explorer) then
+    M.refresh_panel(explorer)
     return
   end
 
@@ -629,13 +736,41 @@ M.toggle_panel = function(explorer)
   map('q', function() close_panel_impl(explorer) end, 'filess: close clipboard')
   local toggle = explorer.opts.mappings and explorer.opts.mappings.toggle_clipboard
   if toggle ~= nil and toggle ~= '' then
-    map(toggle, function() close_panel_impl(explorer) end, 'filess: close clipboard')
+    map(toggle, function() M.toggle_incremental(explorer) end, 'filess: toggle incremental clipboard')
+  end
+  local clear_key = explorer.opts.mappings and explorer.opts.mappings.clear_clipboard
+  if clear_key ~= nil and clear_key ~= '' then
+    map(clear_key, function() M.clear_all(explorer) end, 'filess: clear clipboard')
   end
   map('d', function() panel_remove(explorer) end, 'filess: remove clipboard entry')
   map('D', function() panel_clear(explorer) end, 'filess: clear clipboard')
   map('<Esc>', function() close_panel_impl(explorer) end, 'filess: close clipboard')
 
   M.refresh_panel(explorer)
+end
+
+M.toggle_panel = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return end
+  if panel_is_open(explorer) then
+    close_panel_impl(explorer)
+  else
+    open_panel(explorer)
+  end
+end
+
+M.auto_open_panel = function(explorer)
+  if explorer == nil then return end
+  local clipboard = ensure(explorer)
+  if #clipboard.entries == 0 then
+    close_panel_impl(explorer)
+    return
+  end
+  if panel_is_open(explorer) then
+    M.refresh_panel(explorer)
+  else
+    open_panel(explorer)
+  end
 end
 
 return M

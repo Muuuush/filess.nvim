@@ -52,6 +52,7 @@ require('filess').setup({
     confirm_delete_only = true,
     lsp_timeout = 1000,
     mouse = true,
+    incremental_clipboard = true,
   },
   content = {
     filter = nil,
@@ -73,6 +74,7 @@ require('filess').setup({
     copy = 'yy',
     paste = 'p',
     toggle_clipboard = '+',
+    clear_clipboard = '-',
     clear_selection = '<Esc>',
   },
 })
@@ -99,6 +101,9 @@ require('filess').synchronize()
 require('filess').clipboard()
 require('filess').refresh()
 ```
+
+`:FilessClipboard` (and `filess.clipboard()`) toggles the clipboard panel
+manually. The panel otherwise opens and closes automatically.
 
 ## Buffer editing
 
@@ -134,16 +139,32 @@ line stays visible with a cut highlight, and is tracked in the clipboard panel.
 You can navigate to other directories and cut more entries; `p` pastes all
 available entries into the focused directory.
 
+The incremental part is optional:
+
+- `+` enables or disables incremental mode. With it enabled, cut/copy operations
+  accumulate entries across directories. With it disabled, each cut/copy
+  operation replaces the previous batch, so the clipboard holds only the latest
+  selection.
+- `-` clears every entry immediately.
+- The panel opens automatically whenever the clipboard becomes non-empty,
+  including after it was closed manually. It closes automatically when the last
+  entry is removed or cleared.
+- While the panel is open, `+` toggles the mode and `-` clears the clipboard.
+
+Other behavior:
+
 - Cut entries remain visible and tracked until synchronization
 - Removing a pending cut clears the marker and removes any pasted target; the
   source line was already there and is not recreated
 - Copy entries remain reusable until manually removed
 - The clipboard is scoped to the current explorer session
-- `+` toggles the clipboard panel
 - The panel opens in the top-right without stealing focus, sits below the
   explorer/preview windows, sizes its height to the entries, and shows file icons
 - Configure its width with `windows.width_clipboard` in `setup()`
-- In the panel: `d` removes an entry, `D` clears everything, `q` or `+` closes
+- Start with incremental mode disabled by setting
+  `options.incremental_clipboard = false` in `setup()`
+- In the panel: `d` removes an entry, `D` clears everything with confirmation,
+  `q` or `<Esc>` closes it
 
 `=` after pasting cut entries produces moves. Cut entries that are never pasted
 become deletions, matching mini.files' cut semantics. Source files stay on disk

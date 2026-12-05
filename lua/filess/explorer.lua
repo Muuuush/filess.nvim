@@ -955,7 +955,11 @@ M.open = function(path, opts)
     target_window = vim.api.nvim_get_current_win(),
     tabpage = tabpage,
     opts = session_opts,
-    clipboard = { entries = {}, panel = {} },
+    clipboard = {
+      entries = {},
+      panel = {},
+      incremental = session_opts.options.incremental_clipboard ~= false,
+    },
     selection = {},
     preview = {},
     closing = false,

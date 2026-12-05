@@ -27,6 +27,7 @@ Setup ~
       confirm_delete_only = true,
       lsp_timeout = 1000,
       mouse = true,
+      incremental_clipboard = true,
     },
     content = {
       filter = nil,
@@ -43,7 +44,8 @@ Commands ~
 :FilessClose            Close the current explorer.
 :FilessToggle           Toggle the explorer.
 :FilessSync             Apply pending buffer edits.
-:FilessClipboard        Toggle the incremental clipboard panel.
+:FilessClipboard        Toggle the clipboard panel manually. The panel opens
+                        and closes automatically with clipboard content.
 
 ==============================================================================
                                                                   *filess-api*
@@ -75,7 +77,8 @@ R       Refresh from the filesystem
 dd      Cut current line(s) into the incremental clipboard
 yy      Copy current line(s) into the incremental clipboard
 p       Paste all available clipboard entries into the focused directory
-+       Toggle the clipboard panel
++       Toggle incremental clipboard mode (accumulate or latest only)
+-       Clear the clipboard and close the panel
 <Esc>   Clear multi-selection
 
 Visual mode:
@@ -106,8 +109,15 @@ deleting the line deletes the entry.
 Incremental clipboard ~
 `dd` marks the current line as cut without removing it from the buffer. The
 line stays visible with a cut highlight and is listed in the clipboard panel
-(`+`) together with reusable copies.
+together with reusable copies.
 
+- `+` toggles incremental mode. Enabled: cut/copy entries accumulate across
+  directories. Disabled: each cut/copy operation replaces the previous batch,
+  so only the latest selection is kept.
+- `-` clears every entry immediately.
+- The panel opens automatically when the clipboard becomes non-empty, even if
+  it was closed manually. It closes automatically when the last entry is
+  removed or cleared.
 - A cut stays visible and tracked until synchronization.
 - Removing a pending cut clears the marker and removes the pasted target; the
   source line is already present.
@@ -116,6 +126,10 @@ line stays visible with a cut highlight and is listed in the clipboard panel
 - The panel opens top-right without taking focus, stays below explorer and
   preview windows, sizes its height to its entries, and shows entry icons.
 - Set `windows.width_clipboard` in `setup()` to change panel width.
+- Set `options.incremental_clipboard = false` to start with incremental mode
+  disabled.
+- In the panel: `d` removes an entry, `D` clears with confirmation, `q` or
+  `<Esc>` closes it, and `+`/`-` work as above.
 
 A cut that is never pasted becomes a deletion when `=` is used, matching
 mini.files' cut semantics. Source files stay on disk until synchronization.
@@ -170,6 +184,9 @@ options.confirm_delete_only
                            false: confirm every synchronization.
 options.lsp_timeout        Timeout for LSP will* file operations.
 options.mouse              Enable the mouse layer.
+options.incremental_clipboard
+                           Start with incremental clipboard mode enabled.
+                           Default true. Toggle it with `+`.
 
 content.filter             Predicate for shown entries.
 content.sort               Sort function for entries.

@@ -61,8 +61,12 @@ M.setup_buffer = function(buf, explorer)
   end, 'filess: refresh')
 
   map(buf, 'n', mappings.toggle_clipboard, function(ex)
-    require('filess.clipboard').toggle_panel()
-  end, 'filess: toggle clipboard')
+    require('filess.clipboard').toggle_incremental(ex)
+  end, 'filess: toggle incremental clipboard')
+
+  map(buf, 'n', mappings.clear_clipboard, function(ex)
+    require('filess.clipboard').clear_all(ex)
+  end, 'filess: clear clipboard')
 
   map(buf, 'n', mappings.cut, function(ex)
     require('filess.clipboard').cut()
