@@ -46,6 +46,13 @@ M.setup = function(opts)
   if ok_mouse then mouse.setup_menu() end
 
   local filess_group = vim.api.nvim_create_augroup('FilessGlobal', { clear = true })
+  vim.api.nvim_create_autocmd({ 'BufEnter', 'MenuPopup' }, {
+    group = filess_group,
+    callback = function()
+      local ok, mouse = pcall(require, 'filess.mouse')
+      if ok then mouse.update_popup_menu() end
+    end,
+  })
   vim.api.nvim_create_autocmd('TabClosed', {
     group = filess_group,
     callback = function()
@@ -56,6 +63,8 @@ M.setup = function(opts)
           require('filess.view').cleanup(explorer)
         end
       end
+      local ok, mouse = pcall(require, 'filess.mouse')
+      if ok then mouse.update_popup_menu() end
     end,
   })
 

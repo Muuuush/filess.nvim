@@ -359,6 +359,7 @@ M.update_preview = function(explorer)
   local show_gutter = meta.is_dir and explorer.opts.content.icons ~= false
   vim.wo[preview.win].signcolumn = show_gutter and 'yes:1' or 'no'
   vim.wo[preview.win].statuscolumn = show_gutter and '%s' or ''
+  vim.wo[preview.win].spell = false
   vim.wo[preview.win].winhighlight =
     'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle,SignColumn:FilessSignColumn'
 end
@@ -846,6 +847,10 @@ M.close = function(opts)
   if is_valid_win(explorer.target_window) then
     pcall(vim.api.nvim_set_current_win, explorer.target_window)
   end
+  if tabpage == vim.api.nvim_get_current_tabpage() then
+    local ok_mouse, mouse = pcall(require, 'filess.mouse')
+    if ok_mouse then mouse.update_popup_menu() end
+  end
   explorer.closing = false
   return true
 end
@@ -994,6 +999,8 @@ M.open = function(path, opts)
   end
 
   M.update_preview(explorer)
+  local ok_mouse, mouse = pcall(require, 'filess.mouse')
+  if ok_mouse then mouse.update_popup_menu() end
   util.event('FilessExplorerOpen', { explorer = explorer })
   return explorer
 end

@@ -76,7 +76,6 @@ dd      Cut current line(s) into the incremental clipboard
 yy      Copy current line(s) into the incremental clipboard
 p       Paste all available clipboard entries into the focused directory
 +       Toggle the clipboard panel
-<RightMouse> Open the native filess context menu
 <Esc>   Clear multi-selection
 
 Visual mode:
@@ -128,10 +127,11 @@ Mouse ~
 - Click parent column: go back
 - Ctrl+click: toggle multiple selection
 - Shift+click: range selection
-- Right click: native `:popup!` menu with only filess actions
-  (Open / Cut / Copy / Paste / Rename / Delete / New File / New Folder).
-  Items have no plugin prefix; default Neovim menu entries are not included.
-  Flat items are used because console/TUI popup menus do not support submenus.
+- Right click: native Neovim `PopUp` menu. In filess buffers it temporarily
+  contains only filess actions (Open / Cut / Copy / Paste / Rename / Delete /
+  New File / New Folder) with no plugin prefix. Default entries are restored
+  after leaving. Flat items are used because console/TUI popup menus do not
+  support submenus.
 - Gutter click: same as row click
 
 Enable mouse in Neovim (`mouse=a` or at least `mouse=n`) for the mouse layer.

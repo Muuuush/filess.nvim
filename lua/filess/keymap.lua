@@ -80,12 +80,6 @@ M.setup_buffer = function(buf, explorer)
     require('filess.selection').clear(ex)
   end, 'filess: clear selection')
 
-  if config.options.mouse ~= false then
-    map(buf, 'n', mappings.context_menu, function(ex)
-      require('filess.mouse').context_menu()
-    end, 'filess: context menu')
-  end
-
   -- Visual line selection acts directly on the current range.
   map(buf, 'x', 'd', function(ex)
     require('filess.clipboard').cut_visual()

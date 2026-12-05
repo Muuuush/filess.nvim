@@ -73,7 +73,6 @@ require('filess').setup({
     copy = 'yy',
     paste = 'p',
     toggle_clipboard = '+',
-    context_menu = '<RightMouse>',
     clear_selection = '<Esc>',
   },
 })
@@ -169,9 +168,10 @@ branch. Directory previews and the clipboard panel use the same gutter icons.
 - Click a parent column: go back to that column
 - Ctrl+click: toggle multi-selection
 - Shift+click: range selection
-- Right click opens a native `:popup!` menu containing only filess actions:
+- Right click uses Neovim's native `PopUp` menu. In filess buffers it temporarily
+  contains only filess actions, with no plugin prefix:
   - `Open`, `Cut`, `Copy`, `Paste`, `Rename`, `Delete`, `New File`, `New Folder`
-  - Items have no plugin prefix and default Neovim menu entries are not mixed in
+  - Default Neovim entries are restored when leaving a filess buffer
   - The menu is flat because console/TUI popup menus do not support submenus
 - Gutter clicks use the same actions as row clicks
 

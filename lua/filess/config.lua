@@ -36,7 +36,6 @@ M.defaults = {
     copy = 'yy',
     paste = 'p',
     toggle_clipboard = '+',
-    context_menu = '<RightMouse>',
     clear_selection = '<Esc>',
   },
 }

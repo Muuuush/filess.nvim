@@ -3,6 +3,36 @@ local util = require('filess.util')
 
 local M = {}
 
+local function click_cursor_col(pos, view, lnum)
+  local line = vim.api.nvim_buf_get_lines(view.buf, lnum - 1, lnum, false)[1] or ''
+  local prefix = line:match('^/%d+/')
+  local prefix_len = prefix ~= nil and #prefix or 0
+
+  -- Conceal hides the path id, so the byte column reported by getmousepos()
+  -- can be behind the character under the pointer. Map the clicked screen
+  -- cell back to the visible name instead.
+  if vim.wo[pos.winid].conceallevel >= 2 and pos.screencol ~= nil and pos.screencol > 0 then
+    local ok, screen = pcall(vim.fn.screenpos, pos.winid, lnum, 1)
+    if ok and type(screen) == 'table' and screen.col ~= nil and screen.col > 0 then
+      local offset = math.max(pos.screencol - screen.col, 0)
+      local name = line:sub(prefix_len + 1)
+      local byte = prefix_len
+      local cells = 0
+      local count = vim.fn.strchars(name)
+      for index = 0, count - 1 do
+        local char = vim.fn.strcharpart(name, index, 1)
+        local width = math.max(1, vim.fn.strdisplaywidth(char))
+        if offset < cells + width then break end
+        cells = cells + width
+        byte = byte + #char
+      end
+      return math.min(byte, math.max(0, #line - 1))
+    end
+  end
+
+  return math.max((pos.column or 1) - 1, 0)
+end
+
 local function at_mouse()
   local pos = vim.fn.getmousepos()
   if pos == nil or pos.winid == 0 or not vim.api.nvim_win_is_valid(pos.winid) then return nil end
@@ -16,7 +46,7 @@ local function at_mouse()
 
   vim.api.nvim_set_current_win(pos.winid)
   if valid_line then
-    pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
+    pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, click_cursor_col(pos, view, lnum) })
     view.cursor = require('filess.view').tweak_cursor(pos.winid) or vim.api.nvim_win_get_cursor(pos.winid)
   end
   -- Cursor must be in place before set_depth/ensure_windows so a click on a
@@ -110,42 +140,93 @@ local menu_items = {
   { label = 'Paste', action = 'paste' },
   { label = 'Rename', action = 'rename' },
   { label = 'Delete', action = 'delete' },
-  { label = 'New\\ File', action = 'new_file' },
-  { label = 'New\\ Folder', action = 'new_folder' },
+  { label = 'New File', action = 'new_file' },
+  { label = 'New Folder', action = 'new_folder' },
 }
 
-M.setup_menu = function()
-  -- Hidden menu used by the native :popup! context menu. Console popup menus
-  -- do not support submenus, so all items stay flat and have no plugin prefix.
-  vim.cmd('silent! aunmenu ]Filess')
-  vim.cmd('silent! aunmenu PopUp.Filess')
-  for _, item in ipairs(menu_items) do
-    vim.cmd(string.format(
-      'silent! nnoremenu <silent> ]Filess.%s <Cmd>lua require("filess.mouse").native_action("%s")<CR>',
-      item.label, item.action))
-  end
+local mode_commands = {
+  n = { 'nmenu', 'nnoremenu' },
+  v = { 'vmenu', 'vnoremenu' },
+  x = { 'xmenu', 'xnoremenu' },
+  s = { 'smenu', 'snoremenu' },
+  o = { 'omenu', 'onoremenu' },
+  i = { 'imenu', 'inoremenu' },
+  c = { 'cmenu', 'cnoremenu' },
+  t = { 'tlmenu', 'tlnoremenu' },
+}
+
+local saved_popup_menu = nil
+local popup_menu_mode = nil
+
+local function escape_menu_name(name)
+  return (name:gsub('\\', '\\\\'):gsub(' ', '\\ '):gsub('|', '\\|'):gsub('%.', '\\.'))
 end
 
-M.context_menu = function()
-  -- A buffer-local <RightMouse> mapping bypasses 'mousemodel' cursor
-  -- positioning, so place the cursor on the clicked entry first.
-  local pos = vim.fn.getmousepos()
-  if pos ~= nil and pos.winid ~= nil and pos.winid > 0 and pos.line ~= nil and pos.line > 0 then
-    local ok, buf = pcall(vim.api.nvim_win_get_buf, pos.winid)
-    local data = ok and state.view(buf) or nil
-    if data ~= nil then
-      vim.api.nvim_set_current_win(pos.winid)
-      local lnum = math.min(pos.line, vim.api.nvim_buf_line_count(buf))
-      pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
-      data.view.cursor = require('filess.view').tweak_cursor(pos.winid) or vim.api.nvim_win_get_cursor(pos.winid)
+local function restore_menu_items(items, parent)
+  for _, item in ipairs(items or {}) do
+    local path = parent .. '.' .. escape_menu_name(item.name)
+    if item.submenus ~= nil and #item.submenus > 0 then
+      restore_menu_items(item.submenus, path)
+    else
+      for mode, mapping in pairs(item.mappings or {}) do
+        local commands = mode_commands[mode]
+        if commands ~= nil then
+          local command = mapping.noremap == 1 and commands[2] or commands[1]
+          local silent = mapping.silent == 1 and '<silent> ' or ''
+          vim.cmd(string.format('silent! %s%s %s %s', silent, command, path, mapping.rhs))
+          if mapping.enabled == 0 then
+            vim.cmd(string.format('silent! %s disable %s', command, path))
+          end
+        end
+      end
     end
   end
-  pcall(vim.cmd, 'popup! ]Filess')
 end
 
-M.remove_native_menu = function()
-  vim.cmd('silent! aunmenu ]Filess')
-  vim.cmd('silent! aunmenu PopUp.Filess')
+local function apply_default_menu()
+  if popup_menu_mode == 'default' then return end
+  if saved_popup_menu == nil then
+    popup_menu_mode = 'default'
+    return
+  end
+  vim.cmd('silent! aunmenu PopUp')
+  local root = saved_popup_menu[1]
+  restore_menu_items(root and root.submenus, 'PopUp')
+  popup_menu_mode = 'default'
+end
+
+local function apply_filess_menu()
+  if popup_menu_mode == 'filess' then return end
+  if saved_popup_menu == nil then saved_popup_menu = vim.fn.menu_get('PopUp', 1) end
+  vim.cmd('silent! aunmenu PopUp')
+  for _, item in ipairs(menu_items) do
+    vim.cmd(string.format(
+      'silent! nnoremenu <silent> PopUp.%s <Cmd>lua require("filess.mouse").native_action("%s")<CR>',
+      escape_menu_name(item.label), item.action))
+  end
+  popup_menu_mode = 'filess'
+end
+
+M.setup_menu = function()
+  if popup_menu_mode == 'filess' then apply_default_menu() end
+  -- Snapshot lazily on the first filess buffer, after other plugins had a
+  -- chance to customize the native PopUp menu.
+  saved_popup_menu = nil
+  popup_menu_mode = 'default'
+  M.update_popup_menu()
+end
+
+M.update_popup_menu = function()
+  local data = state.view(vim.api.nvim_get_current_buf())
+  if data ~= nil and data.explorer.opts.options.mouse ~= false then
+    apply_filess_menu()
+  else
+    apply_default_menu()
+  end
+end
+
+M.restore_popup_menu = function()
+  apply_default_menu()
 end
 
 local function ensure_selection(explorer, meta)

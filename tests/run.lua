@@ -152,6 +152,9 @@ do
   check(n_file_signs == 0, 'file preview clears directory icons')
   local preview_lines = vim.api.nvim_buf_get_lines(ex.preview.buf, 0, -1, false)
   check(preview_lines[1] == 'a', 'preview shows file contents')
+  vim.wo[ex.preview.win].spell = true
+  require('filess.explorer').update_preview(ex)
+  check(vim.wo[ex.preview.win].spell == false, 'preview disables spell checking')
   close(ex)
 end
 
@@ -449,25 +452,31 @@ do
   write_file(root .. '/src/a.txt', 'a')
   vim.fn.mkdir(root .. '/src/dst', 'p')
   local ex = open(root .. '/src')
-  local mouse = require('filess.mouse')
-  check(vim.fn.menu_info(']Filess.Paste').display == 'Paste', 'native context menu item has no prefix')
+  local paste_menu = vim.fn.menu_info('PopUp.Paste')
+  check(paste_menu.display == 'Paste' and paste_menu.rhs:find('filess.mouse', 1, true) ~= nil,
+    'context menu item has no prefix and uses filess actions')
+  check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Open in web browser')),
+    'default PopUp entries are hidden in filess buffers')
   check(vim.tbl_isempty(vim.fn.menu_info('PopUp.Filess:\\ Paste')),
     'context menu is not installed as prefixed PopUp items')
   local right_click = false
   for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(current_view(ex).buf, 'n')) do
     if mapping.lhs == '<RightMouse>' then right_click = true end
   end
-  check(right_click, 'right-click opens the filess context menu')
+  check(not right_click, 'no custom right-click mapping is needed')
 
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
   go_in(ex, 'dst')
-  vim.cmd('emenu ]Filess.Paste')
+  vim.cmd('emenu PopUp.Paste')
   local dst_lines = vim.api.nvim_buf_get_lines(current_view(ex).buf, 0, -1, false)
   check(#dst_lines == 1 and dst_lines[1]:find('a.txt') ~= nil, 'native menu Paste inserts clipboard entry')
-  mouse.remove_native_menu()
-  check(vim.tbl_isempty(vim.fn.menu_info(']Filess.Paste')), 'native context menu is removed')
   close(ex)
+  local restored = vim.fn.menu_info('PopUp.Paste')
+  check(restored.display == 'Paste' and restored.rhs:find('filess.mouse', 1, true) == nil,
+    'default PopUp menu is restored after closing')
+  check(not vim.tbl_isempty(vim.fn.menu_info('PopUp.Open in web browser')),
+    'default PopUp entries are restored after closing')
 end
 
 -- Delete confirmation "No" restores the source -------------------------------
@@ -565,6 +574,20 @@ do
   mock(2, 2)
   require('filess.mouse').on_click(1, false, false)
   check(#ex.branch == 1 and ex.win_by_depth[2] == nil, 'mouse click trims stale child column')
+
+  -- Concealed path ids must not offset the clicked cursor column.
+  local root_view = ex.views[root]
+  local a_lnum = line_of(root_view, 'a.txt')
+  local a_line = vim.api.nvim_buf_get_lines(root_view.buf, a_lnum - 1, a_lnum, false)[1]
+  local prefix_len = #(a_line:match('^/%d+/') or '')
+  local screen = vim.fn.screenpos(win, a_lnum, 1)
+  check(screen.col > 0, 'test window has a screen position')
+  vim.fn.getmousepos = function()
+    return { winid = win, line = a_lnum, column = 1, screenrow = screen.row, screencol = screen.col + 1 }
+  end
+  require('filess.mouse').on_click(1, false, false)
+  check(vim.api.nvim_win_get_cursor(win)[2] == prefix_len + 1,
+    'mouse click maps concealed ids to the visible name column')
 
   vim.fn.getmousepos = original_getmousepos
   close(ex)
