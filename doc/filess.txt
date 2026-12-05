@@ -146,9 +146,9 @@ copies, and deletes that will run on synchronization.
   window width and border.
 - Set `options.incremental_clipboard = true` to start with incremental mode
   enabled (the default is disabled).
-- In the window: `d` removes the clipboard entry under the cursor, `D` clears
-  with confirmation, `_` reverts a pending change, `q` or `<Esc>` closes it,
-  and `+`/`-` work as above.
+- In the window: `d` removes the clipboard entry or reverts the pending change
+  under the cursor, `D` clears with confirmation, `_` also reverts a pending
+  change, `q` or `<Esc>` closes it, and `+`/`-` work as above.
 
 A cut that is never pasted becomes a deletion when `=` is used, matching
 mini.files' cut semantics. Source files stay on disk until synchronization.

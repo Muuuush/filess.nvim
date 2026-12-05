@@ -453,16 +453,28 @@ local function undo_buffer_pending(explorer)
   return false
 end
 
-local function remove_entry_at_cursor(explorer)
+local function activate_line(explorer, lnum)
+  local status = ensure(explorer)
+  local entry_index = status.entry_rows and status.entry_rows[lnum]
+  if entry_index ~= nil then
+    clipboard.remove_entry(explorer, entry_index)
+    return true
+  end
+
+  local action_index = status.action_rows and status.action_rows[lnum]
+  if action_index ~= nil and status.actions and status.actions[action_index] ~= nil then
+    return undo_action(explorer, status.actions[action_index])
+  end
+  return false
+end
+
+local function delete_at_cursor(explorer)
   local status = ensure(explorer)
   if not is_valid_win(status.win) then return end
   local lnum = vim.api.nvim_win_get_cursor(status.win)[1]
-  local index = status.entry_rows and status.entry_rows[lnum]
-  if index == nil then
-    util.notify('filess: cursor is not on a clipboard entry', vim.log.levels.WARN)
-    return
+  if not activate_line(explorer, lnum) then
+    util.notify('filess: nothing to delete or revert on this line', vim.log.levels.WARN)
   end
-  clipboard.remove_entry(explorer, index)
 end
 
 local function clear_with_confirm(explorer)
@@ -524,9 +536,9 @@ local function open(explorer)
   end
   map('q', function() M.close(explorer) end, 'filess: close status window')
   map('<Esc>', function() M.close(explorer) end, 'filess: close status window')
-  map('d', function() remove_entry_at_cursor(explorer) end, 'filess: remove clipboard entry')
+  map('d', function() delete_at_cursor(explorer) end, 'filess: delete or revert entry')
   map('D', function() clear_with_confirm(explorer) end, 'filess: clear clipboard')
-  vim.keymap.set('n', '<LeftMouse>', function() M.click(explorer) end, {
+  vim.keymap.set('n', '<LeftRelease>', function() M.click(explorer) end, {
     buffer = buf,
     silent = true,
     nowait = true,
@@ -623,17 +635,7 @@ M.click = function(explorer)
   if pos == nil or pos.winid ~= status.win or pos.line == nil or pos.line < 1 then return end
   local lnum = pos.line
   pcall(vim.api.nvim_win_set_cursor, status.win, { lnum, math.max((pos.column or 1) - 1, 0) })
-
-  local entry_index = status.entry_rows and status.entry_rows[lnum]
-  if entry_index ~= nil then
-    clipboard.remove_entry(explorer, entry_index)
-    return
-  end
-
-  local action_index = status.action_rows and status.action_rows[lnum]
-  if action_index ~= nil and status.actions and status.actions[action_index] ~= nil then
-    undo_action(explorer, status.actions[action_index])
-  end
+  activate_line(explorer, lnum)
 end
 
 M.is_open = is_open

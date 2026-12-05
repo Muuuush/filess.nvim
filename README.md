@@ -148,8 +148,8 @@ copies, and deletes that will run on `=`.
   Closing it with `q`/`<Esc>` keeps it hidden until the next clipboard change
   or `:FilessStatus`.
 - Clicking a clipboard entry removes it; clicking a pending change reverts it.
-- In the window: `d` removes the clipboard entry under the cursor, `D` clears
-  with confirmation, `q` or `<Esc>` closes it.
+- In the window: `d` removes the clipboard entry or reverts the pending change
+  under the cursor, `D` clears with confirmation, `q` or `<Esc>` closes it.
 - Pending changes with two paths use two lines.
 - Paths are relative to the project root (Git root, otherwise the working
   directory); paths outside stay absolute. Long paths are left-truncated with

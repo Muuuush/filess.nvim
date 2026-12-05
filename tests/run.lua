@@ -841,9 +841,9 @@ do
 
   vim.api.nvim_set_current_win(ex.status.win)
   vim.api.nvim_win_set_cursor(ex.status.win, { target_row, 0 })
-  status.undo_pending(ex)
+  vim.api.nvim_feedkeys('d', 'x', false)
   check(vim.api.nvim_buf_get_lines(view.buf, a_lnum - 1, a_lnum, false)[1] == 'a.txt',
-    'status undo restores the rename')
+    'status d reverts the rename')
   check(ex.status.win == nil, 'status closes after reverting the only change')
 
   -- Create a line, then undo it from the explorer buffer.
