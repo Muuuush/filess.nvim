@@ -45,7 +45,7 @@ require('filess').setup({
     width_focus = 40,
     width_nofocus = 15,
     width_preview = 25,
-    width_status = 30,
+    width_status = 40,
     max_number = math.huge,
     border = 'rounded',
   },
@@ -77,6 +77,7 @@ require('filess').setup({
     paste = 'p',
     toggle_incremental = '+',
     clear_clipboard = '-',
+    undo_pending = '_',
     clear_selection = '<Esc>',
   },
 })
@@ -141,14 +142,18 @@ copies, and deletes that will run on `=`.
 - `+` toggles incremental mode (default off). On: entries accumulate across
   directories. Off: each cut/copy replaces the previous batch.
 - `-` clears the clipboard.
+- `_` reverts the pending change under the cursor, in the explorer or the
+  status window.
 - The window opens automatically for clipboard entries and pending edits.
   Closing it with `q`/`<Esc>` keeps it hidden until the next clipboard change
   or `:FilessStatus`.
+- Clicking a clipboard entry removes it; clicking a pending change reverts it.
 - In the window: `d` removes the clipboard entry under the cursor, `D` clears
   with confirmation, `q` or `<Esc>` closes it.
+- Pending changes with two paths use two lines.
 - Paths are relative to the project root (Git root, otherwise the working
-  directory); paths outside stay absolute and long paths are left-truncated
-  with `…`.
+  directory); paths outside stay absolute. Long paths are left-truncated with
+  `…`, unless `wrap` is enabled in the status window.
 - The window uses `windows.width_status` and `windows.border`.
 
 `=` after pasting cut entries performs moves; unpasted cuts become deletions.

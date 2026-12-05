@@ -15,6 +15,7 @@ local actions = {
   { 'n', 'refresh', 'refresh', function() require('filess.explorer').refresh() end },
   { 'n', 'toggle_incremental', 'toggle incremental clipboard', function(ex) require('filess.clipboard').toggle_incremental(ex) end },
   { 'n', 'clear_clipboard', 'clear clipboard', function(ex) require('filess.clipboard').clear_all(ex) end },
+  { 'n', 'undo_pending', 'undo pending change', function(ex) require('filess.status').undo_pending(ex) end },
   { 'n', 'cut', 'cut', function() require('filess.clipboard').cut() end },
   { 'n', 'copy', 'copy', function() require('filess.clipboard').copy() end },
   { 'n', 'paste', 'paste', function() require('filess.clipboard').paste() end },

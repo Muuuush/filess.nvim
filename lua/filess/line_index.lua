@@ -61,10 +61,12 @@ local function on_lines(_, buf, _, first, last, new_last)
   if buf == nil or not vim.api.nvim_buf_is_valid(buf) then return end
   local old_rows = instance_rows[buf] or {}
 
-  -- A replacement is reported as last > first with new_last > 0. Extmarks
-  -- invalidated by it collect one past the first new line. Recover the
-  -- identity that belonged to the first old line of the replaced block.
-  if last > first and new_last > 0 then
+  -- A replacement is reported as last > first with new_last > first. A
+  -- pure deletion also has last > first but ends at first, so it must not
+  -- be mistaken for a replacement. Extmarks invalidated by a replacement
+  -- collect one past the first new line. Recover the identity that belonged
+  -- to the first old line of the replaced block.
+  if last > first and new_last > first then
     -- set_text() that replaces the entire line leaves the invalid mark on the
     -- same row; set_lines() leaves it one past the inserted block. Check both.
     local marker_rows = { first }

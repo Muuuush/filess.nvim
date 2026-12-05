@@ -111,9 +111,10 @@ section('config defaults')
 do
   local config = require('filess.config')
   check(config.defaults.windows.width_focus == 40, 'focused column default width is 40')
-  check(config.defaults.windows.width_status == 30, 'status width defaults to 30')
+  check(config.defaults.windows.width_status == 40, 'status width defaults to 40')
   check(config.defaults.mappings.toggle_incremental == '+', 'incremental toggle defaults to +')
   check(config.defaults.mappings.clear_clipboard == '-', 'clipboard clear defaults to -')
+  check(config.defaults.mappings.undo_pending == '_', 'undo pending defaults to _')
   check(config.defaults.options.incremental_clipboard == false, 'incremental clipboard defaults to off')
   check(config.defaults.mappings.trim_left == '<' and config.defaults.mappings.trim_right == '>',
     'trim mappings default to < and >')
@@ -392,6 +393,11 @@ do
   local textoff = vim.fn.getwininfo(ex.status.win)[1].textoff
   check(vim.fn.strdisplaywidth(status_line) <= 42 - textoff,
     'truncated status line fits the window')
+  vim.wo[ex.status.win].wrap = true
+  require('filess.status').refresh(ex)
+  status_line = status_entry_line(ex)
+  check(status_line:find(long_name, 1, true) ~= nil, 'wrap keeps the whole entry name')
+  check(status_line:find('…', 1, true) == nil, 'wrap disables left truncation')
   close(ex)
 
   ex = open(util.parent(project))
@@ -510,6 +516,26 @@ do
   require('filess.view').refresh_meta(ex, view)
   local _, restored_id = line_index.get(view.buf, 1)
   check(restored_id == b_id, 'undo restores the deleted line identity')
+  close(ex)
+end
+
+-- Deleting a middle line does not steal the next line's identity -------------
+section('middle line deletion identity')
+do
+  local root = new_root('middelete')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  write_file(root .. '/c.txt', 'c')
+  local ex = open(root)
+  local view = ex.views[root]
+  local line_index = require('filess.line_index')
+  local _, c_id = line_index.get(view.buf, 3)
+  vim.api.nvim_buf_set_lines(view.buf, 1, 2, false, {})
+  require('filess.view').refresh_meta(ex, view)
+  local _, second_id = line_index.get(view.buf, 2)
+  check(second_id == c_id, 'deleting a middle line keeps the next line identity')
+  check(vim.api.nvim_buf_get_lines(view.buf, 1, 2, false)[1] == 'c.txt',
+    'line after a middle deletion is the next entry')
   close(ex)
 end
 
@@ -783,6 +809,103 @@ do
   check(ex.status.win == nil, 'manual close keeps the status window closed on later edits')
   status.toggle(ex)
   check(ex.status.win ~= nil, 'the status window can be reopened after a manual close')
+  close(ex)
+end
+
+-- Status window revert: clipboard entries and pending changes -----------------
+section('status window revert')
+do
+  local root = new_root('statusrevert')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  write_file(root .. '/c.txt', 'c')
+  vim.fn.mkdir(root .. '/dst', 'p')
+  local ex = open(root)
+  local status = require('filess.status')
+  local clipboard = require('filess.clipboard')
+  local view = ex.views[root]
+
+  -- Rename a.txt by editing one character.
+  local a_lnum = line_of(view, 'a.txt')
+  vim.api.nvim_buf_set_text(view.buf, a_lnum - 1, 0, a_lnum - 1, 1, { 'A' })
+  require('filess.view').refresh_meta(ex, view)
+  status.on_edit(ex)
+  check(ex.status.win ~= nil, 'status opens for a rename')
+  local status_lines = vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)
+  local rename_row, target_row
+  for index, line in ipairs(status_lines) do
+    if line:find('RENAME', 1, true) then rename_row = index end
+    if line:find('A.txt', 1, true) then target_row = index end
+  end
+  check(rename_row ~= nil and target_row == rename_row + 1, 'rename uses two lines')
+
+  vim.api.nvim_set_current_win(ex.status.win)
+  vim.api.nvim_win_set_cursor(ex.status.win, { target_row, 0 })
+  status.undo_pending(ex)
+  check(vim.api.nvim_buf_get_lines(view.buf, a_lnum - 1, a_lnum, false)[1] == 'a.txt',
+    'status undo restores the rename')
+  check(ex.status.win == nil, 'status closes after reverting the only change')
+
+  -- Create a line, then undo it from the explorer buffer.
+  vim.api.nvim_buf_set_lines(view.buf, -1, -1, false, { 'new.txt' })
+  require('filess.view').refresh_meta(ex, view)
+  status.on_edit(ex)
+  local new_lnum
+  for index, line in ipairs(vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)) do
+    if line == 'new.txt' then new_lnum = index end
+  end
+  vim.api.nvim_set_current_win(ex.win_by_depth[1])
+  vim.api.nvim_win_set_cursor(ex.win_by_depth[1], { new_lnum, 0 })
+  status.undo_pending(ex)
+  check(not vim.tbl_contains(vim.api.nvim_buf_get_lines(view.buf, 0, -1, false), 'new.txt'),
+    'explorer undo removes a created line')
+
+  -- Delete b.txt and undo it from the status window.
+  local b_lnum
+  for index, line in ipairs(vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)) do
+    if line == 'b.txt' then b_lnum = index end
+  end
+  require('filess.view').delete_lines(ex, view, { b_lnum })
+  status.on_edit(ex)
+  local delete_row
+  for index, line in ipairs(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)) do
+    if line:find('DELETE', 1, true) then delete_row = index end
+  end
+  vim.api.nvim_set_current_win(ex.status.win)
+  vim.api.nvim_win_set_cursor(ex.status.win, { delete_row, 0 })
+  status.undo_pending(ex)
+  check(vim.tbl_contains(vim.api.nvim_buf_get_lines(view.buf, 0, -1, false), 'b.txt'),
+    'status undo restores a deleted line')
+
+  -- Copy a.txt to dst; click the COPY line to remove the target.
+  select_name(ex, 'a.txt')
+  clipboard.copy(ex)
+  go_in(ex, 'dst')
+  clipboard.paste(ex)
+  local dst = current_view(ex)
+  check(vim.tbl_contains(vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false), 'a.txt'),
+    'copy target exists')
+  local copy_row
+  for index, line in ipairs(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)) do
+    if line:find('COPY', 1, true) then copy_row = index end
+  end
+  local old_getmousepos = vim.fn.getmousepos
+  vim.fn.getmousepos = function() return { winid = ex.status.win, line = copy_row, column = 1 } end
+  status.click(ex)
+  vim.fn.getmousepos = old_getmousepos
+  check(not vim.tbl_contains(vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false), 'a.txt'),
+    'status click reverts a copy target')
+  check(#clipboard.get_entries(ex) == 1, 'reverting a copy keeps the clipboard entry')
+
+  -- Click the clipboard entry line to remove it.
+  local entry_row
+  for index, line in ipairs(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)) do
+    if line:find('%[copy%]') then entry_row = index end
+  end
+  vim.fn.getmousepos = function() return { winid = ex.status.win, line = entry_row, column = 1 } end
+  status.click(ex)
+  vim.fn.getmousepos = old_getmousepos
+  check(#clipboard.get_entries(ex) == 0, 'status click removes a clipboard entry')
   close(ex)
 end
 
@@ -1161,8 +1284,8 @@ do
   ex_mod.reset(ex)
   local mappings = {}
   for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(current_view(ex).buf, 'n')) do mappings[mapping.lhs] = true end
-  check(mappings['<lt>'] and mappings['>'] and mappings['<BS>'] and mappings['+'] and mappings['-'],
-    'trim, reset, and clipboard mappings are installed')
+  check(mappings['<lt>'] and mappings['>'] and mappings['<BS>'] and mappings['+'] and mappings['-'] and mappings['_'],
+    'trim, reset, clipboard, and undo mappings are installed')
   close(ex)
 end
 

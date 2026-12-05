@@ -18,7 +18,7 @@ Setup ~
       width_focus = 40,
       width_nofocus = 15,
       width_preview = 25,
-      width_status = 30,
+      width_status = 40,
       max_number = math.huge,
       border = 'rounded',
     },
@@ -80,6 +80,7 @@ yy      Copy current line(s) into the incremental clipboard
 p       Paste all available clipboard entries into the focused directory
 +       Toggle incremental clipboard mode (accumulate or latest only)
 -       Clear the clipboard; close the status window when nothing remains
+_       Revert the pending change under the cursor
 <Esc>   Clear multi-selection
 
 Visual mode:
@@ -123,9 +124,13 @@ copies, and deletes that will run on synchronization.
   accumulate across directories. Disabled: each cut/copy operation replaces
   the previous batch, so only the latest selection is kept.
 - `-` clears every entry immediately.
+- `_` reverts the pending change under the cursor, in the explorer or the
+  status window.
 - The window opens automatically for clipboard entries and pending edits,
   unless closed manually. It closes when the clipboard is empty and no pending
   changes remain.
+- Clicking a clipboard entry removes it; clicking a pending change reverts it.
+- Pending changes with two paths use two lines.
 - A cut stays visible and tracked until synchronization.
 - Removing a pending cut clears the marker and removes the pasted target; the
   source line is already present.
@@ -134,7 +139,7 @@ copies, and deletes that will run on synchronization.
 - Window paths are relative to the project root (the Git root, otherwise the
   current working directory); paths outside it stay absolute.
 - Long paths are truncated on the left with `…`, keeping the file name tail
-  visible.
+  visible. With `wrap` enabled in the status window, full paths are shown.
 - The window opens top-right without taking focus, stays below explorer and
   preview windows, sizes its height to its contents, and shows entry icons.
 - Set `windows.width_status` and `windows.border` in `setup()` to change
@@ -142,7 +147,8 @@ copies, and deletes that will run on synchronization.
 - Set `options.incremental_clipboard = true` to start with incremental mode
   enabled (the default is disabled).
 - In the window: `d` removes the clipboard entry under the cursor, `D` clears
-  with confirmation, `q` or `<Esc>` closes it, and `+`/`-` work as above.
+  with confirmation, `_` reverts a pending change, `q` or `<Esc>` closes it,
+  and `+`/`-` work as above.
 
 A cut that is never pasted becomes a deletion when `=` is used, matching
 mini.files' cut semantics. Source files stay on disk until synchronization.
