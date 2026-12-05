@@ -958,7 +958,7 @@ M.open = function(path, opts)
     clipboard = {
       entries = {},
       panel = {},
-      incremental = session_opts.options.incremental_clipboard ~= false,
+      incremental = session_opts.options.incremental_clipboard == true,
     },
     selection = {},
     preview = {},

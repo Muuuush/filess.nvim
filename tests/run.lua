@@ -95,7 +95,7 @@ do
   check(config.defaults.windows.width_clipboard == 50, 'clipboard width lives under windows')
   check(config.defaults.mappings.toggle_clipboard == '+', 'clipboard toggle defaults to +')
   check(config.defaults.mappings.clear_clipboard == '-', 'clipboard clear defaults to -')
-  check(config.defaults.options.incremental_clipboard == true, 'incremental clipboard defaults to on')
+  check(config.defaults.options.incremental_clipboard == false, 'incremental clipboard defaults to off')
   check(config.defaults.mappings.trim_left == '<' and config.defaults.mappings.trim_right == '>',
     'trim mappings default to < and >')
   check(config.defaults.mappings.reset == '<BS>', 'reset defaults to Backspace')
@@ -206,6 +206,7 @@ do
   write_file(root .. '/src/c.md', 'c')
   vim.fn.mkdir(root .. '/src/dst', 'p')
   local ex = open(root .. '/src')
+  ex.clipboard.incremental = true -- this section exercises accumulation
 
   select_name(ex, 'a.txt')
   require('filess.clipboard').cut(ex)
@@ -468,12 +469,12 @@ do
     'clipboard panel uses windows.width_clipboard')
   local panel_lines = vim.api.nvim_buf_get_lines(ex.clipboard.panel.buf, 0, -1, false)
   check(panel_lines[1]:find('%[copy%]') ~= nil, 'panel lists copy entry')
-  check(ex.clipboard.incremental == true, 'incremental clipboard is on by default')
+  check(ex.clipboard.incremental == false, 'incremental clipboard is off by default')
   vim.api.nvim_feedkeys('+', 'x', false)
-  check(ex.clipboard.incremental == false, '+ disables incremental clipboard')
+  check(ex.clipboard.incremental == true, '+ enables incremental clipboard')
   check(ex.clipboard.panel.win ~= nil, 'panel stays open while the clipboard is non-empty')
   vim.api.nvim_feedkeys('+', 'x', false)
-  check(ex.clipboard.incremental == true, '+ enables incremental clipboard again')
+  check(ex.clipboard.incremental == false, '+ disables incremental clipboard again')
   require('filess.clipboard').toggle_panel(ex)
   check(ex.clipboard.panel.win == nil, 'the panel can still be closed manually')
   select_name(ex, 'a.txt')
@@ -521,7 +522,7 @@ do
   local ex = open(root)
   local clipboard = require('filess.clipboard')
 
-  check(ex.clipboard.incremental == true, 'incremental mode starts enabled')
+  check(ex.clipboard.incremental == false, 'incremental mode starts disabled')
 
   select_name(ex, 'a.txt')
   clipboard.copy(ex)
@@ -530,21 +531,23 @@ do
 
   select_name(ex, 'b.txt')
   clipboard.copy(ex)
+  local entries = clipboard.get_entries(ex)
+  check(#entries == 1 and entries[1].name == 'b.txt',
+    'non-incremental copy replaces the previous entry')
+  check(ex.clipboard.panel.win ~= nil, 'replacement keeps the panel open')
+
+  clipboard.toggle_incremental(ex)
+  check(ex.clipboard.incremental == true, 'toggle enables incremental mode')
+  select_name(ex, 'a.txt')
+  clipboard.copy(ex)
   check(#clipboard.get_entries(ex) == 2, 'incremental mode accumulates entries')
 
   clipboard.toggle_incremental(ex)
-  local entries = clipboard.get_entries(ex)
+  entries = clipboard.get_entries(ex)
   check(ex.clipboard.incremental == false, 'toggle disables incremental mode')
-  check(#entries == 1 and entries[1].name == 'b.txt',
+  check(#entries == 1 and entries[1].name == 'a.txt',
     'disabling keeps only the latest batch')
   check(ex.clipboard.panel.win ~= nil, 'panel stays open while non-empty')
-
-  select_name(ex, 'a.txt')
-  clipboard.copy(ex)
-  entries = clipboard.get_entries(ex)
-  check(#entries == 1 and entries[1].name == 'a.txt',
-    'non-incremental copy replaces the previous entry')
-  check(ex.clipboard.panel.win ~= nil, 'replacement keeps the panel open')
 
   check(clipboard.remove_entry(ex, 1) == true, 'removing the last entry succeeds')
   check(#clipboard.get_entries(ex) == 0, 'removing the last entry empties the clipboard')

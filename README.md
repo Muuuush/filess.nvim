@@ -52,7 +52,7 @@ require('filess').setup({
     confirm_delete_only = true,
     lsp_timeout = 1000,
     mouse = true,
-    incremental_clipboard = true,
+    incremental_clipboard = false,
   },
   content = {
     filter = nil,
@@ -141,10 +141,10 @@ available entries into the focused directory.
 
 The incremental part is optional:
 
-- `+` enables or disables incremental mode. With it enabled, cut/copy operations
-  accumulate entries across directories. With it disabled, each cut/copy
-  operation replaces the previous batch, so the clipboard holds only the latest
-  selection.
+- `+` enables or disables incremental mode. It starts disabled. When enabled,
+  cut/copy operations accumulate entries across directories. When disabled,
+  each cut/copy operation replaces the previous batch, so the clipboard holds
+  only the latest selection.
 - `-` clears every entry immediately.
 - The panel opens automatically whenever the clipboard becomes non-empty,
   including after it was closed manually. It closes automatically when the last
@@ -161,8 +161,8 @@ Other behavior:
 - The panel opens in the top-right without stealing focus, sits below the
   explorer/preview windows, sizes its height to the entries, and shows file icons
 - Configure its width with `windows.width_clipboard` in `setup()`
-- Start with incremental mode disabled by setting
-  `options.incremental_clipboard = false` in `setup()`
+- Start with incremental mode enabled by setting
+  `options.incremental_clipboard = true` in `setup()`
 - In the panel: `d` removes an entry, `D` clears everything with confirmation,
   `q` or `<Esc>` closes it
 

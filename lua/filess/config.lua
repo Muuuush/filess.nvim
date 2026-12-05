@@ -20,7 +20,7 @@ M.defaults = {
     confirm_delete_only = true,
     lsp_timeout = 1000,
     mouse = true,
-    incremental_clipboard = true,
+    incremental_clipboard = false,
   },
   mappings = {
     close = 'q',

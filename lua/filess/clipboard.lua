@@ -21,7 +21,7 @@ local function ensure(explorer)
   if explorer.clipboard.incremental == nil then
     local configured = explorer.opts and explorer.opts.options
       and explorer.opts.options.incremental_clipboard
-    explorer.clipboard.incremental = configured ~= false
+    explorer.clipboard.incremental = configured == true
   end
   explorer.clipboard.batch_seq = explorer.clipboard.batch_seq or 0
   return explorer.clipboard

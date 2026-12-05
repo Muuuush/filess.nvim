@@ -27,7 +27,7 @@ Setup ~
       confirm_delete_only = true,
       lsp_timeout = 1000,
       mouse = true,
-      incremental_clipboard = true,
+      incremental_clipboard = false,
     },
     content = {
       filter = nil,
@@ -111,9 +111,9 @@ Incremental clipboard ~
 line stays visible with a cut highlight and is listed in the clipboard panel
 together with reusable copies.
 
-- `+` toggles incremental mode. Enabled: cut/copy entries accumulate across
-  directories. Disabled: each cut/copy operation replaces the previous batch,
-  so only the latest selection is kept.
+- `+` toggles incremental mode. It starts disabled. Enabled: cut/copy entries
+  accumulate across directories. Disabled: each cut/copy operation replaces
+  the previous batch, so only the latest selection is kept.
 - `-` clears every entry immediately.
 - The panel opens automatically when the clipboard becomes non-empty, even if
   it was closed manually. It closes automatically when the last entry is
@@ -126,8 +126,8 @@ together with reusable copies.
 - The panel opens top-right without taking focus, stays below explorer and
   preview windows, sizes its height to its entries, and shows entry icons.
 - Set `windows.width_clipboard` in `setup()` to change panel width.
-- Set `options.incremental_clipboard = false` to start with incremental mode
-  disabled.
+- Set `options.incremental_clipboard = true` to start with incremental mode
+  enabled (the default is disabled).
 - In the panel: `d` removes an entry, `D` clears with confirmation, `q` or
   `<Esc>` closes it, and `+`/`-` work as above.
 
@@ -186,7 +186,7 @@ options.lsp_timeout        Timeout for LSP will* file operations.
 options.mouse              Enable the mouse layer.
 options.incremental_clipboard
                            Start with incremental clipboard mode enabled.
-                           Default true. Toggle it with `+`.
+                           Default false. Toggle it with `+`.
 
 content.filter             Predicate for shown entries.
 content.sort               Sort function for entries.
