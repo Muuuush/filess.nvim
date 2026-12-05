@@ -13,7 +13,7 @@ local actions = {
   { 'n', 'reset', 'reset', function(ex) require('filess.explorer').reset(ex) end },
   { 'n', 'sync', 'synchronize', function() require('filess.sync').synchronize() end },
   { 'n', 'refresh', 'refresh', function() require('filess.explorer').refresh() end },
-  { 'n', 'toggle_clipboard', 'toggle incremental clipboard', function(ex) require('filess.clipboard').toggle_incremental(ex) end },
+  { 'n', 'toggle_incremental', 'toggle incremental clipboard', function(ex) require('filess.clipboard').toggle_incremental(ex) end },
   { 'n', 'clear_clipboard', 'clear clipboard', function(ex) require('filess.clipboard').clear_all(ex) end },
   { 'n', 'cut', 'cut', function() require('filess.clipboard').cut() end },
   { 'n', 'copy', 'copy', function() require('filess.clipboard').copy() end },
@@ -21,9 +21,27 @@ local actions = {
   { 'n', 'clear_selection', 'clear selection', function(ex) require('filess.selection').clear(ex) end },
 }
 
+local function native_visual(op)
+  local register = vim.v.register
+  if register == nil or register == '' then register = '"' end
+  pcall(vim.cmd, 'normal! "' .. register .. op)
+end
+
 local visual_actions = {
-  { 'd', 'cut visual selection', function() require('filess.clipboard').cut_visual() end },
-  { 'y', 'copy visual selection', function() require('filess.clipboard').copy_visual() end },
+  { 'd', 'linewise cut / visual delete', function(ex)
+      if vim.fn.mode() == 'V' then
+        require('filess.clipboard').cut_visual(ex)
+      else
+        native_visual('d')
+      end
+    end },
+  { 'y', 'linewise copy / visual yank', function(ex)
+      if vim.fn.mode() == 'V' then
+        require('filess.clipboard').copy_visual(ex)
+      else
+        native_visual('y')
+      end
+    end },
 }
 
 local function map(buf, mode, lhs, action, desc)

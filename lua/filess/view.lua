@@ -165,6 +165,8 @@ M.on_edit = function(explorer, view)
     require('filess.explorer').update_window_titles(explorer)
     require('filess.explorer').update_window_heights(explorer, view.path)
   end
+  local ok_status, status = pcall(require, 'filess.status')
+  if ok_status then status.on_edit(explorer) end
 end
 
 M.ensure = function(explorer, path)

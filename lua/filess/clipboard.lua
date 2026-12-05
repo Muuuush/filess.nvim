@@ -1,23 +1,17 @@
 local state = require('filess.state')
 local util = require('filess.util')
 local view_mod = require('filess.view')
-local icons = require('filess.icons')
 local line_index = require('filess.line_index')
 
 local M = {}
 
-local ns_panel = vim.api.nvim_create_namespace('filess_clipboard')
-
 -- Forward declarations for helpers used by the entry management functions.
 local remove_entry_impl
 local clear_entries_impl
-local close_panel_impl
-local open_panel
 
 local function ensure(explorer)
   explorer.clipboard = explorer.clipboard or {}
   explorer.clipboard.entries = explorer.clipboard.entries or {}
-  explorer.clipboard.panel = explorer.clipboard.panel or {}
   if explorer.clipboard.incremental == nil then
     local configured = explorer.opts and explorer.opts.options
       and explorer.opts.options.incremental_clipboard
@@ -45,13 +39,6 @@ local function find_entry(explorer, path_id, op)
     if entry.path_id == path_id and (op == nil or entry.op == op) then return entry, index end
   end
   return nil, nil
-end
-
-local function remove_at(explorer, index)
-  local clipboard = ensure(explorer)
-  table.remove(clipboard.entries, index)
-  M.refresh_panel(explorer)
-  refresh_decor(explorer)
 end
 
 local function add_entries(explorer, items, op)
@@ -102,55 +89,25 @@ local function notify_empty(what)
   util.notify('filess: nothing to ' .. what, vim.log.levels.WARN)
 end
 
--- Project-relative display paths, shared by the system clipboard export and
--- the clipboard panel. Paths outside the project stay absolute.
-local function project_root()
-  local cwd = util.norm(vim.fn.getcwd())
-  return util.norm(vim.fs.root(cwd, '.git') or cwd)
+local function refresh_status(explorer)
+  local ok, status = pcall(require, 'filess.status')
+  if ok then status.refresh(explorer) end
 end
 
-local function relative_path(path, root)
-  path = util.norm(path)
-  if path == nil then return nil end
-  if path == root then return '.' end
-  if util.is_under(root, path) then
-    local prefix = root:sub(-1) == '/' and root or (root .. '/')
-    return path:sub(#prefix + 1)
-  end
-  return path
-end
-
--- Keep the right side of the path (usually the file name) and mark the cut
--- with a leading ellipsis.
-local function truncate_left(text, width)
-  if text == nil then return nil end
-  if width <= 0 then return '' end
-  if vim.fn.strdisplaywidth(text) <= width then return text end
-
-  local marker = '…'
-  local available = width - vim.fn.strdisplaywidth(marker)
-  if available <= 0 then return marker end
-
-  local suffix, suffix_width = '', 0
-  for index = vim.fn.strchars(text) - 1, 0, -1 do
-    local char = vim.fn.strcharpart(text, index, 1)
-    local char_width = vim.fn.strdisplaywidth(char)
-    if suffix_width + char_width > available then break end
-    suffix = char .. suffix
-    suffix_width = suffix_width + char_width
-  end
-  return marker .. suffix
+local function auto_open_status(explorer)
+  local ok, status = pcall(require, 'filess.status')
+  if ok then status.auto_open(explorer, { clipboard = true }) end
 end
 
 local function sync_system_clipboard(items)
   if vim.fn.has('clipboard') == 0 then return end
   local path_index = require('filess.path_index')
-  local root = project_root()
+  local root = util.project_root()
   local paths, seen = {}, {}
   for _, item in ipairs(items) do
     local path = item.meta.path_id and path_index.get(item.meta.path_id)
     if path ~= nil and util.exists(path) and not seen[path] then
-      table.insert(paths, relative_path(path, root))
+      table.insert(paths, util.relative_path(path, root))
       seen[path] = true
     end
   end
@@ -175,7 +132,7 @@ M.cut = function(explorer)
   local explorer_mod = require('filess.explorer')
   explorer_mod.update_window_titles(explorer)
   explorer_mod.update_preview(explorer)
-  M.auto_open_panel(explorer)
+  auto_open_status(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: cut %d item(s)', added))
 end
@@ -191,7 +148,7 @@ M.copy = function(explorer)
   local added = add_entries(explorer, items, 'copy')
   sync_system_clipboard(items)
   selection.clear(explorer)
-  M.auto_open_panel(explorer)
+  auto_open_status(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: copied %d item(s)', added))
 end
@@ -228,7 +185,7 @@ M.cut_visual = function(explorer)
   if #items == 0 then return notify_empty('cut') end
   local added = add_entries(explorer, items, 'cut')
   sync_system_clipboard(items)
-  M.auto_open_panel(explorer)
+  auto_open_status(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: cut %d item(s)', added))
 end
@@ -242,7 +199,7 @@ M.copy_visual = function(explorer)
   if #items == 0 then return notify_empty('copy') end
   local added = add_entries(explorer, items, 'copy')
   sync_system_clipboard(items)
-  M.auto_open_panel(explorer)
+  auto_open_status(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: copied %d item(s)', added))
 end
@@ -309,7 +266,7 @@ M.paste = function(explorer)
   if #lines == 0 then
     if #returned_cuts == 0 then return notify_empty('paste') end
     restore_returned_sources()
-    M.refresh_panel(explorer)
+    refresh_status(explorer)
     refresh_decor(explorer)
     require('filess.explorer').update_preview(explorer)
     util.notify(string.format('filess: cancelled %d cut(s)', #returned_cuts))
@@ -352,7 +309,7 @@ M.paste = function(explorer)
   require('filess.explorer').update_window_titles(explorer)
   require('filess.explorer').update_window_heights(explorer, view.path)
   require('filess.explorer').update_preview(explorer)
-  M.refresh_panel(explorer)
+  refresh_status(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: pasted %d line(s)', #lines))
 end
@@ -482,7 +439,7 @@ M.reconcile = function(explorer)
     end
   end
   if changed then
-    M.refresh_panel(explorer)
+    refresh_status(explorer)
     refresh_decor(explorer)
   end
 end
@@ -493,7 +450,7 @@ M.clear_cut = function(explorer)
   for index = #clipboard.entries, 1, -1 do
     if clipboard.entries[index].op == 'cut' then table.remove(clipboard.entries, index) end
   end
-  M.refresh_panel(explorer)
+  refresh_status(explorer)
   refresh_decor(explorer)
 end
 
@@ -501,7 +458,7 @@ M.remove_entry = function(explorer, index)
   explorer = explorer or state.active()
   if explorer == nil then return false end
   local ok = remove_entry_impl(explorer, index)
-  M.refresh_panel(explorer)
+  refresh_status(explorer)
   refresh_decor(explorer)
   return ok
 end
@@ -511,11 +468,11 @@ M.clear_all = function(explorer)
   if explorer == nil then return false end
   local clipboard = ensure(explorer)
   if #clipboard.entries == 0 then
-    M.refresh_panel(explorer)
+    refresh_status(explorer)
     return false
   end
   clear_entries_impl(explorer)
-  M.refresh_panel(explorer)
+  refresh_status(explorer)
   refresh_decor(explorer)
   util.notify('filess: clipboard cleared')
   return true
@@ -537,7 +494,7 @@ M.toggle_incremental = function(explorer)
   local clipboard = ensure(explorer)
   clipboard.incremental = not clipboard.incremental
   if not clipboard.incremental then trim_to_latest_batch(explorer) end
-  M.auto_open_panel(explorer)
+  auto_open_status(explorer)
   refresh_decor(explorer)
   if clipboard.incremental then
     util.notify('filess: incremental clipboard enabled')
@@ -549,243 +506,6 @@ end
 M.get_entries = function(explorer)
   if explorer == nil then return {} end
   return ensure(explorer).entries
-end
-
-M.close_all = function(explorer)
-  if explorer == nil then return end
-  M.close_panel(explorer)
-  if explorer.clipboard ~= nil then explorer.clipboard.entries = {} end
-end
-
--- Clipboard panel -----------------------------------------------------------
-
-local function panel_lines(explorer, text_width)
-  local clipboard = ensure(explorer)
-  local root = project_root()
-  local lines = {}
-  for _, entry in ipairs(clipboard.entries) do
-    local label
-    if entry.op == 'cut' then
-      label = entry.pasted and '[cut→]' or '[cut ]'
-    else
-      label = '[copy]'
-    end
-    local path = entry.pasted and entry.target_dir or entry.path
-    local shown = path and relative_path(path, root) or '?'
-    if text_width ~= nil then
-      local available = text_width - vim.fn.strdisplaywidth(label) - 1
-      shown = truncate_left(shown, math.max(0, available))
-    end
-    table.insert(lines, string.format('%s %s', label, shown))
-  end
-  return lines
-end
-
-local function panel_statusline(explorer)
-  local clipboard = ensure(explorer)
-  local mode = clipboard.incremental and 'inc' or 'single'
-  return string.format(' Clipboard (%d) [%s] ', #clipboard.entries, mode)
-end
-
-local function panel_geometry(explorer, n_lines)
-  local tabline = 0
-  if vim.o.showtabline == 2 then
-    tabline = 1
-  elseif vim.o.showtabline == 1 and #vim.api.nvim_list_tabpages() > 1 then
-    tabline = 1
-  end
-  local has_statusline = vim.o.laststatus > 0
-  local max_height = vim.o.lines - vim.o.cmdheight - (tabline == 1 and 1 or 0) - (has_statusline and 1 or 0) - 2
-  max_height = math.max(1, max_height)
-
-  local border = explorer.opts.windows.border == 'none' and 0 or 2
-  local width = explorer.opts.windows and explorer.opts.windows.width_clipboard or 30
-  width = math.max(1, math.min(width, vim.o.columns - border))
-  local height = math.max(1, math.min(n_lines, max_height))
-  local row = tabline
-  local col = math.max(0, vim.o.columns - width - border)
-  return { width = width, height = height, row = row, col = col }
-end
-
-M.refresh_panel = function(explorer)
-  if explorer == nil then return end
-  local clipboard = ensure(explorer)
-  local panel = clipboard.panel or {}
-  if panel.buf == nil or not vim.api.nvim_buf_is_valid(panel.buf) then return end
-  if #clipboard.entries == 0 then
-    close_panel_impl(explorer)
-    return
-  end
-
-  local show_icons = explorer.opts.content.icons ~= false
-  local window_ok = panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win)
-  if window_ok then
-    vim.wo[panel.win].signcolumn = show_icons and 'yes:1' or 'no'
-    vim.wo[panel.win].statuscolumn = show_icons and '%s' or ''
-  end
-
-  local geometry = panel_geometry(explorer, #clipboard.entries)
-  local text_width = geometry.width - (show_icons and 2 or 0)
-  if window_ok then
-    local info = vim.fn.getwininfo(panel.win)[1]
-    if info ~= nil then text_width = geometry.width - info.textoff end
-  end
-  text_width = math.max(1, text_width)
-
-  vim.bo[panel.buf].modifiable = true
-  local lines = panel_lines(explorer, text_width)
-  vim.api.nvim_buf_set_lines(panel.buf, 0, -1, false, lines)
-  vim.bo[panel.buf].modifiable = false
-  vim.api.nvim_buf_clear_namespace(panel.buf, ns_panel, 0, -1)
-  for index, entry in ipairs(clipboard.entries) do
-    local hl = entry.op == 'cut' and 'FilessClipboardCut' or 'FilessClipboardCopy'
-    local opts = {
-      line_hl_group = hl,
-      priority = 10,
-    }
-    if show_icons then
-      local icon, icon_hl = icons.get(entry.name, entry.is_dir, false, entry.is_link)
-      if icon ~= nil and icon ~= '' then
-        opts.sign_text = icon
-        opts.sign_hl_group = icon_hl or 'FilessFileIcon'
-      end
-    end
-    pcall(vim.api.nvim_buf_set_extmark, panel.buf, ns_panel, index - 1, 0, opts)
-  end
-  if window_ok then
-    local config = vim.api.nvim_win_get_config(panel.win)
-    config.title = { { panel_statusline(explorer), 'FilessTitle' } }
-    config.row, config.col = geometry.row, geometry.col
-    config.width, config.height = geometry.width, geometry.height
-    config.border = explorer.opts.windows.border
-    pcall(vim.api.nvim_win_set_config, panel.win, config)
-  end
-end
-
-close_panel_impl = function(explorer)
-  local clipboard = ensure(explorer)
-  local panel = clipboard.panel
-  if panel == nil then return end
-  local was_focused = panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win) and vim.api.nvim_get_current_win() == panel.win
-  if panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win) then pcall(vim.api.nvim_win_close, panel.win, true) end
-  if panel.buf ~= nil and vim.api.nvim_buf_is_valid(panel.buf) then pcall(vim.api.nvim_buf_delete, panel.buf, { force = true }) end
-  if was_focused and panel.prev_win ~= nil and vim.api.nvim_win_is_valid(panel.prev_win) then
-    pcall(vim.api.nvim_set_current_win, panel.prev_win)
-  end
-  clipboard.panel = {}
-end
-
-M.close_panel = function(explorer)
-  if explorer == nil then return end
-  close_panel_impl(explorer)
-end
-
-local function panel_remove(explorer)
-  local clipboard = ensure(explorer)
-  local panel = clipboard.panel
-  if panel.buf == nil or not vim.api.nvim_buf_is_valid(panel.buf) then return end
-  if panel.win == nil or not vim.api.nvim_win_is_valid(panel.win) then return end
-  local lnum = vim.api.nvim_win_get_cursor(panel.win)[1]
-  remove_entry_impl(explorer, lnum)
-  M.refresh_panel(explorer)
-  refresh_decor(explorer)
-end
-
-local function panel_clear(explorer)
-  local clipboard = ensure(explorer)
-  if #clipboard.entries == 0 then return end
-  local choice = util.confirm('Clear filess clipboard?', '&Yes\n&No', 2)
-  if choice ~= 1 then return end
-  M.clear_all(explorer)
-end
-
-local function panel_is_open(explorer)
-  local panel = ensure(explorer).panel
-  return panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win)
-end
-
-open_panel = function(explorer)
-  local clipboard = ensure(explorer)
-  if #clipboard.entries == 0 then return end
-  if panel_is_open(explorer) then
-    M.refresh_panel(explorer)
-    return
-  end
-
-  local geometry = panel_geometry(explorer, #clipboard.entries)
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_name(buf, string.format('filess-clipboard://%d', buf))
-  vim.bo[buf].buftype = 'nofile'
-  vim.bo[buf].bufhidden = 'wipe'
-  vim.bo[buf].swapfile = false
-  vim.bo[buf].buflisted = false
-  vim.bo[buf].modifiable = true
-  vim.bo[buf].filetype = 'filess-clipboard'
-  local prev_win = vim.api.nvim_get_current_win()
-  local show_icons = explorer.opts.content.icons ~= false
-  local win = vim.api.nvim_open_win(buf, false, {
-    relative = 'editor',
-    row = geometry.row,
-    col = geometry.col,
-    width = geometry.width,
-    height = geometry.height,
-    style = 'minimal',
-    border = explorer.opts.windows.border,
-    title = { { panel_statusline(explorer), 'FilessTitle' } },
-    title_pos = 'center',
-    zindex = 40,
-  })
-  vim.wo[win].wrap = false
-  vim.wo[win].signcolumn = show_icons and 'yes:1' or 'no'
-  vim.wo[win].statuscolumn = show_icons and '%s' or ''
-  vim.wo[win].number = false
-  vim.wo[win].relativenumber = false
-  vim.wo[win].cursorline = true
-  vim.wo[win].winhighlight = 'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle,SignColumn:FilessSignColumn'
-
-  clipboard.panel = { win = win, buf = buf, prev_win = prev_win }
-
-  local function map(lhs, fn, desc)
-    vim.keymap.set('n', lhs, function() fn() end, { buffer = buf, silent = true, nowait = true, desc = desc })
-  end
-  map('q', function() close_panel_impl(explorer) end, 'filess: close clipboard')
-  local toggle = explorer.opts.mappings and explorer.opts.mappings.toggle_clipboard
-  if toggle ~= nil and toggle ~= '' then
-    map(toggle, function() M.toggle_incremental(explorer) end, 'filess: toggle incremental clipboard')
-  end
-  local clear_key = explorer.opts.mappings and explorer.opts.mappings.clear_clipboard
-  if clear_key ~= nil and clear_key ~= '' then
-    map(clear_key, function() M.clear_all(explorer) end, 'filess: clear clipboard')
-  end
-  map('d', function() panel_remove(explorer) end, 'filess: remove clipboard entry')
-  map('D', function() panel_clear(explorer) end, 'filess: clear clipboard')
-  map('<Esc>', function() close_panel_impl(explorer) end, 'filess: close clipboard')
-
-  M.refresh_panel(explorer)
-end
-
-M.toggle_panel = function(explorer)
-  explorer = explorer or state.active()
-  if explorer == nil then return end
-  if panel_is_open(explorer) then
-    close_panel_impl(explorer)
-  else
-    open_panel(explorer)
-  end
-end
-
-M.auto_open_panel = function(explorer)
-  if explorer == nil then return end
-  local clipboard = ensure(explorer)
-  if #clipboard.entries == 0 then
-    close_panel_impl(explorer)
-    return
-  end
-  if panel_is_open(explorer) then
-    M.refresh_panel(explorer)
-  else
-    open_panel(explorer)
-  end
 end
 
 return M

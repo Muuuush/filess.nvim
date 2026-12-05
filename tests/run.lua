@@ -64,6 +64,12 @@ local function focus_line(ex, view, name)
   return lnum, meta
 end
 
+local function status_entry_line(ex)
+  for _, line in ipairs(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)) do
+    if line:find('%[copy%]') or line:find('%[cut') then return line end
+  end
+end
+
 local function go_in(ex, name)
   local view = current_view(ex)
   focus_line(ex, view, name)
@@ -94,7 +100,7 @@ local function close(ex)
 end
 
 require('filess').setup({
-  windows = { preview = false, width_focus = 25, width_nofocus = 12, width_clipboard = 42 },
+  windows = { preview = false, width_focus = 25, width_nofocus = 12, width_status = 42 },
   options = { permanent_delete = true },
 })
 vim.o.columns = 120
@@ -105,8 +111,8 @@ section('config defaults')
 do
   local config = require('filess.config')
   check(config.defaults.windows.width_focus == 40, 'focused column default width is 40')
-  check(config.defaults.windows.width_clipboard == 30, 'clipboard width defaults to 30')
-  check(config.defaults.mappings.toggle_clipboard == '+', 'clipboard toggle defaults to +')
+  check(config.defaults.windows.width_status == 30, 'status width defaults to 30')
+  check(config.defaults.mappings.toggle_incremental == '+', 'incremental toggle defaults to +')
   check(config.defaults.mappings.clear_clipboard == '-', 'clipboard clear defaults to -')
   check(config.defaults.options.incremental_clipboard == false, 'incremental clipboard defaults to off')
   check(config.defaults.mappings.trim_left == '<' and config.defaults.mappings.trim_right == '>',
@@ -365,7 +371,7 @@ do
   local project = new_root('project-paths')
   vim.fn.mkdir(project .. '/.git', 'p')
   write_file(project .. '/src/main.lua', 'return true')
-  local long_name = 'very-long-file-name-that-does-not-fit-in-the-clipboard-panel.txt'
+  local long_name = 'very-long-file-name-that-does-not-fit-in-the-status-window.txt'
   write_file(project .. '/src/' .. long_name, 'long')
   write_file(project .. '-other/outside.lua', 'return false')
   vim.fn.chdir(project .. '/src')
@@ -374,18 +380,18 @@ do
   select_name(ex, 'main.lua')
   require('filess.clipboard').copy(ex)
   check(copied_system_text == 'src/main.lua', 'Git project path is relative to repository root')
-  local panel_line = vim.api.nvim_buf_get_lines(ex.clipboard.panel.buf, 0, -1, false)[1]
-  check(panel_line == '[copy] src/main.lua', 'panel shows the project-relative path')
+  local status_line = status_entry_line(ex)
+  check(status_line == '[copy] src/main.lua', 'status window shows the project-relative path')
 
   select_name(ex, long_name)
   require('filess.clipboard').copy(ex)
-  panel_line = vim.api.nvim_buf_get_lines(ex.clipboard.panel.buf, 0, -1, false)[1]
-  check(panel_line:find('…', 1, true) ~= nil, 'narrow panel marks left truncation')
-  check(panel_line:sub(-9) == 'panel.txt', 'left truncation keeps the file name tail')
-  check(not panel_line:find('src/', 1, true), 'left truncation drops the leading path')
-  local textoff = vim.fn.getwininfo(ex.clipboard.panel.win)[1].textoff
-  check(vim.fn.strdisplaywidth(panel_line) <= 42 - textoff,
-    'truncated panel line fits the window')
+  status_line = status_entry_line(ex)
+  check(status_line:find('…', 1, true) ~= nil, 'narrow status window marks left truncation')
+  check(status_line:sub(-17) == 'status-window.txt', 'left truncation keeps the file name tail')
+  check(not status_line:find('src/', 1, true), 'left truncation drops the leading path')
+  local textoff = vim.fn.getwininfo(ex.status.win)[1].textoff
+  check(vim.fn.strdisplaywidth(status_line) <= 42 - textoff,
+    'truncated status line fits the window')
   close(ex)
 
   ex = open(util.parent(project))
@@ -552,6 +558,35 @@ do
   close(ex)
 end
 
+-- Visual block selection stays native text editing ---------------------------
+section('visual block edit')
+do
+  local root = new_root('blockedit')
+  write_file(root .. '/abc', 'a')
+  write_file(root .. '/def', 'b')
+  write_file(root .. '/ghi', 'c')
+  local ex = open(root)
+  local view = ex.views[root]
+  local win = ex.win_by_depth[1]
+  vim.api.nvim_win_set_cursor(win, { 1, 1 })
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<C-v>2j', true, false, true), 'x', false)
+  vim.wait(20)
+  vim.fn.setreg('b', '')
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('"bd', true, false, true), 'x', false)
+  vim.wait(50)
+  local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
+  check(lines[1] == 'ac' and lines[2] == 'df' and lines[3] == 'gi',
+    'visual block d edits text instead of cutting files')
+  check(vim.fn.getreg('b') == 'b\ne\nh', 'visual block d keeps the requested register')
+  check(#require('filess.clipboard').get_entries(ex) == 0,
+    'visual block d does not add clipboard entries')
+  require('filess.view').on_edit(ex, view)
+  check(ex.status.win ~= nil, 'visual block edit opens the status window')
+  local status_text = table.concat(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false), '\n')
+  check(status_text:find('RENAME', 1, true) ~= nil, 'visual block edit lists renames')
+  close(ex)
+end
+
 -- Paste back into the source directory ---------------------------------------
 section('paste cut back into source')
 do
@@ -608,8 +643,8 @@ do
   close(ex)
 end
 
--- Copy and clipboard panel ---------------------------------------------------
-section('copy / clipboard panel / cancel move')
+-- Copy and status window -----------------------------------------------------
+section('copy / status window / cancel move')
 do
   local root = new_root('copy')
   write_file(root .. '/src/a.txt', 'a')
@@ -620,22 +655,22 @@ do
   require('filess.clipboard').copy(ex)
   local entries = require('filess.clipboard').get_entries(ex)
   check(#entries == 1 and entries[1].op == 'copy', 'copy entry recorded')
-  check(ex.clipboard.panel.win ~= nil, 'clipboard panel opens automatically after copy')
-  check(vim.api.nvim_win_get_config(ex.clipboard.panel.win).width == 42,
-    'clipboard panel uses windows.width_clipboard')
-  local panel_lines = vim.api.nvim_buf_get_lines(ex.clipboard.panel.buf, 0, -1, false)
-  check(panel_lines[1]:find('%[copy%]') ~= nil, 'panel lists copy entry')
+  check(ex.status.win ~= nil, 'status window opens automatically after copy')
+  check(vim.api.nvim_win_get_config(ex.status.win).width == 42,
+    'status window uses windows.width_status')
+  local copy_line = status_entry_line(ex)
+  check(copy_line ~= nil and copy_line:find('%[copy%]') ~= nil, 'status window lists copy entry')
   check(ex.clipboard.incremental == false, 'incremental clipboard is off by default')
   vim.api.nvim_feedkeys('+', 'x', false)
   check(ex.clipboard.incremental == true, '+ enables incremental clipboard')
-  check(ex.clipboard.panel.win ~= nil, 'panel stays open while the clipboard is non-empty')
+  check(ex.status.win ~= nil, 'status window stays open while the clipboard is non-empty')
   vim.api.nvim_feedkeys('+', 'x', false)
   check(ex.clipboard.incremental == false, '+ disables incremental clipboard again')
-  require('filess.clipboard').toggle_panel(ex)
-  check(ex.clipboard.panel.win == nil, 'the panel can still be closed manually')
+  require('filess.status').toggle(ex)
+  check(ex.status.win == nil, 'the status window can still be closed manually')
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
-  check(ex.clipboard.panel.win ~= nil, 'a new entry reopens the panel')
+  check(ex.status.win ~= nil, 'a new entry reopens the status window')
 
   go_in(ex, 'dst')
   require('filess.clipboard').paste(ex)
@@ -671,20 +706,69 @@ do
   close(ex)
 end
 
--- Clipboard panel border follows windows.border ------------------------------
-section('clipboard panel border')
+-- Status window border follows windows.border -------------------------------
+section('status window border')
 do
   local root = new_root('clipborder')
   write_file(root .. '/a.txt', 'a')
   local ex = open(root, { windows = { border = 'double' } })
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
-  local border = vim.api.nvim_win_get_config(ex.clipboard.panel.win).border
-  check(border[1] == '╔' and border[2] == '═', 'clipboard panel uses windows.border')
+  local border = vim.api.nvim_win_get_config(ex.status.win).border
+  check(border[1] == '╔' and border[2] == '═', 'status window uses windows.border')
   ex.opts.windows.border = 'single'
-  require('filess.clipboard').refresh_panel(ex)
-  border = vim.api.nvim_win_get_config(ex.clipboard.panel.win).border
-  check(border[1] == '┌' and border[2] == '─', 'panel border follows runtime config changes')
+  require('filess.status').refresh(ex)
+  border = vim.api.nvim_win_get_config(ex.status.win).border
+  check(border[1] == '┌' and border[2] == '─', 'status window border follows runtime config changes')
+  close(ex)
+end
+
+-- Status window shows clipboard entries and pending changes -------------------
+section('status window content')
+do
+  local root = new_root('statuscontent')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  local ex = open(root)
+  local status = require('filess.status')
+
+  status.toggle(ex)
+  check(ex.status.win == nil, 'status window does not open with nothing to show')
+
+  local view = ex.views[root]
+  vim.api.nvim_buf_set_text(view.buf, 1, 0, 1, 1, { 'renamed' })
+  require('filess.view').refresh_meta(ex, view)
+  status.on_edit(ex)
+  check(ex.status.win ~= nil, 'status window opens for pending changes')
+  local lines = vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)
+  local text = table.concat(lines, '\n')
+  check(text:find('Pending changes (1)', 1, true) ~= nil, 'status shows the pending change count')
+  check(text:find('RENAME', 1, true) ~= nil, 'status labels renames')
+  check(text:find('renamed.txt', 1, true) ~= nil, 'status shows the rename target')
+
+  select_name(ex, 'a.txt')
+  require('filess.clipboard').copy(ex)
+  lines = vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)
+  text = table.concat(lines, '\n')
+  check(text:find('Clipboard (1) [single]', 1, true) ~= nil, 'status shows the clipboard state')
+  check(text:find('%[copy%]') ~= nil and text:find('a.txt', 1, true) ~= nil,
+    'status shows clipboard entries')
+
+  require('filess.clipboard').clear_all(ex)
+  lines = vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)
+  text = table.concat(lines, '\n')
+  check(text:find('Clipboard (0)', 1, true) ~= nil, 'clearing shows an empty clipboard')
+  check(text:find('Pending changes (1)', 1, true) ~= nil,
+    'clearing the clipboard keeps pending changes visible')
+  check(ex.status.win ~= nil, 'status window stays open while pending changes remain')
+
+  status.close(ex)
+  vim.api.nvim_buf_set_text(view.buf, 0, 0, 0, 1, { 'A' })
+  require('filess.view').refresh_meta(ex, view)
+  status.on_edit(ex)
+  check(ex.status.win == nil, 'manual close keeps the status window closed on later edits')
+  status.toggle(ex)
+  check(ex.status.win ~= nil, 'the status window can be reopened after a manual close')
   close(ex)
 end
 
@@ -702,14 +786,14 @@ do
   select_name(ex, 'a.txt')
   clipboard.copy(ex)
   check(#clipboard.get_entries(ex) == 1, 'first copy is recorded')
-  check(ex.clipboard.panel.win ~= nil, 'panel opens when the clipboard becomes non-empty')
+  check(ex.status.win ~= nil, 'status window opens when the clipboard becomes non-empty')
 
   select_name(ex, 'b.txt')
   clipboard.copy(ex)
   local entries = clipboard.get_entries(ex)
   check(#entries == 1 and entries[1].name == 'b.txt',
     'non-incremental copy replaces the previous entry')
-  check(ex.clipboard.panel.win ~= nil, 'replacement keeps the panel open')
+  check(ex.status.win ~= nil, 'replacement keeps the status window open')
 
   clipboard.toggle_incremental(ex)
   check(ex.clipboard.incremental == true, 'toggle enables incremental mode')
@@ -722,20 +806,20 @@ do
   check(ex.clipboard.incremental == false, 'toggle disables incremental mode')
   check(#entries == 1 and entries[1].name == 'a.txt',
     'disabling keeps only the latest batch')
-  check(ex.clipboard.panel.win ~= nil, 'panel stays open while non-empty')
+  check(ex.status.win ~= nil, 'status window stays open while non-empty')
 
   check(clipboard.remove_entry(ex, 1) == true, 'removing the last entry succeeds')
   check(#clipboard.get_entries(ex) == 0, 'removing the last entry empties the clipboard')
-  check(ex.clipboard.panel.win == nil, 'removing the last entry closes the panel')
+  check(ex.status.win == nil, 'removing the last entry closes the status window')
 
   select_name(ex, 'a.txt')
   clipboard.copy(ex)
-  check(ex.clipboard.panel.win ~= nil, 'copying again reopens the panel')
+  check(ex.status.win ~= nil, 'copying again reopens the status window')
   clipboard.clear_all(ex)
   check(#clipboard.get_entries(ex) == 0, '- clears every entry')
-  check(ex.clipboard.panel.win == nil, 'clearing the clipboard closes the panel')
+  check(ex.status.win == nil, 'clearing the clipboard closes the status window')
   clipboard.clear_all(ex)
-  check(ex.clipboard.panel.win == nil, 'clearing an empty clipboard is harmless')
+  check(ex.status.win == nil, 'clearing an empty clipboard is harmless')
   close(ex)
 end
 

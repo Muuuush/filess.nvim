@@ -1,7 +1,8 @@
 # filess.nvim
 
 A Neovim file explorer with mini.files-style columns, editable directory
-buffers, gutter icons, mouse support, and an incremental cut/copy clipboard.
+buffers, gutter icons, mouse support, an incremental cut/copy clipboard, and a
+status window for clipboard and pending changes.
 
 This is an independent plugin inspired by mini.files (MIT; see `NOTICE`).
 
@@ -44,7 +45,7 @@ require('filess').setup({
     width_focus = 40,
     width_nofocus = 15,
     width_preview = 25,
-    width_clipboard = 30,
+    width_status = 30,
     max_number = math.huge,
     border = 'rounded',
   },
@@ -74,7 +75,7 @@ require('filess').setup({
     cut = 'dd',
     copy = 'yy',
     paste = 'p',
-    toggle_clipboard = '+',
+    toggle_incremental = '+',
     clear_clipboard = '-',
     clear_selection = '<Esc>',
   },
@@ -90,7 +91,7 @@ require('filess').setup({
 :FilessClose
 :FilessToggle
 :FilessSync
-:FilessClipboard
+:FilessStatus
 ```
 
 ```lua
@@ -98,14 +99,13 @@ require('filess').open(path, opts)
 require('filess').close()
 require('filess').toggle()
 require('filess').synchronize()
-require('filess').clipboard()
+require('filess').status()
 require('filess').refresh()
 require('filess').get_state()
 ```
 
-`:FilessClipboard` and `filess.clipboard()` toggle the clipboard panel; it also
-opens and closes automatically. Opening a file path selects that file in its
-parent directory.
+`:FilessStatus` and `filess.status()` toggle the status window. Opening a file
+path selects that file in its parent directory.
 
 ## Buffer editing
 
@@ -120,27 +120,36 @@ files or directories.
 - Delete: remove the line
 - Copy/move: copy or cut a line and paste it into another directory
 
+Visual line mode (`V`) `d`/`y` cuts/copies files. Character and block
+selections (`v`, `<C-v>`) keep native `d`/`y`, so block edits can rename
+several names at once.
+
 Press `=` to synchronize. Only deletions ask for confirmation by default
 (`confirm_delete_only = false` confirms every sync). Existing targets are never
 overwritten. Deletions are permanent unless `permanent_delete = false`, which
 moves entries to `stdpath('data')/filess/trash`.
 
-## Incremental clipboard
+## Clipboard and status window
 
 `dd` marks the current line as cut without removing it; `yy` copies it. Both
-stay visible with a highlight and are tracked in the clipboard panel. `p`
-pastes all available entries into the focused directory.
+stay visible with a highlight and are tracked in the status window. `p` pastes
+all available entries into the focused directory.
+
+The status window also lists pending file changes: creates, renames, moves,
+copies, and deletes that will run on `=`.
 
 - `+` toggles incremental mode (default off). On: entries accumulate across
   directories. Off: each cut/copy replaces the previous batch.
 - `-` clears the clipboard.
-- The panel opens automatically when non-empty and closes when empty.
-- In the panel: `d` removes an entry, `D` clears with confirmation, `q` or
-  `<Esc>` closes it.
+- The window opens automatically for clipboard entries and pending edits.
+  Closing it with `q`/`<Esc>` keeps it hidden until the next clipboard change
+  or `:FilessStatus`.
+- In the window: `d` removes the clipboard entry under the cursor, `D` clears
+  with confirmation, `q` or `<Esc>` closes it.
 - Paths are relative to the project root (Git root, otherwise the working
   directory); paths outside stay absolute and long paths are left-truncated
   with `…`.
-- The panel uses `windows.width_clipboard` and `windows.border`.
+- The window uses `windows.width_status` and `windows.border`.
 
 `=` after pasting cut entries performs moves; unpasted cuts become deletions.
 Source files stay on disk until synchronization. The clipboard is session-scoped.

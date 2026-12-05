@@ -804,6 +804,8 @@ M.refresh = function(explorer, opts)
   if ok_clipboard then clipboard.reconcile(explorer) end
   M.ensure_windows(explorer)
   M.update_preview(explorer)
+  local ok_status, status = pcall(require, 'filess.status')
+  if ok_status then status.refresh(explorer) end
 end
 
 local function has_pending_changes(explorer)
@@ -827,8 +829,8 @@ M.close = function(opts)
 
   util.event('FilessExplorerClose', { explorer = explorer })
   explorer.closing = true
-  local ok_clipboard, clipboard = pcall(require, 'filess.clipboard')
-  if ok_clipboard then clipboard.close_panel(explorer) end
+  local ok_status, status = pcall(require, 'filess.status')
+  if ok_status then status.close(explorer) end
 
   close_preview(explorer)
   for depth, win in pairs(explorer.win_by_depth) do
@@ -912,8 +914,8 @@ local function setup_autocmds(explorer)
     callback = function()
       if explorer.closing then return end
       M.ensure_windows(explorer)
-      local ok_clipboard, clipboard = pcall(require, 'filess.clipboard')
-      if ok_clipboard then clipboard.refresh_panel(explorer) end
+      local ok_status, status = pcall(require, 'filess.status')
+      if ok_status then status.refresh(explorer) end
     end,
   })
 end
@@ -957,9 +959,9 @@ M.open = function(path, opts)
     opts = session_opts,
     clipboard = {
       entries = {},
-      panel = {},
       incremental = session_opts.options.incremental_clipboard == true,
     },
+    status = {},
     selection = {},
     preview = {},
     closing = false,

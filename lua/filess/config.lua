@@ -12,7 +12,7 @@ M.defaults = {
     width_focus = 40,
     width_nofocus = 15,
     width_preview = 25,
-    width_clipboard = 30,
+    width_status = 30,
     border = 'rounded',
   },
   options = {
@@ -36,7 +36,7 @@ M.defaults = {
     cut = 'dd',
     copy = 'yy',
     paste = 'p',
-    toggle_clipboard = '+',
+    toggle_incremental = '+',
     clear_clipboard = '-',
     clear_selection = '<Esc>',
   },
@@ -54,8 +54,8 @@ M.normalize = function(opts)
   config.windows.width_focus = math.max(8, config.windows.width_focus)
   config.windows.width_nofocus = math.max(6, config.windows.width_nofocus)
   config.windows.width_preview = math.max(8, config.windows.width_preview)
-  if type(config.windows.width_clipboard) ~= 'number' then config.windows.width_clipboard = 30 end
-  config.windows.width_clipboard = math.max(20, math.floor(config.windows.width_clipboard))
+  if type(config.windows.width_status) ~= 'number' then config.windows.width_status = 30 end
+  config.windows.width_status = math.max(20, math.floor(config.windows.width_status))
   return config
 end
 

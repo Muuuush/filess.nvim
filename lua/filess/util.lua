@@ -67,6 +67,47 @@ M.is_under = function(parent, child)
   return child:sub(1, #prefix) == prefix
 end
 
+-- Project-relative display paths, shared by the system clipboard export and
+-- the status window. Paths outside the project stay absolute.
+M.project_root = function()
+  local cwd = M.norm(vim.fn.getcwd())
+  return M.norm(vim.fs.root(cwd, '.git') or cwd)
+end
+
+M.relative_path = function(path, root)
+  path = M.norm(path)
+  if path == nil then return nil end
+  root = M.norm(root or M.project_root())
+  if path == root then return '.' end
+  if M.is_under(root, path) then
+    local prefix = root:sub(-1) == '/' and root or (root .. '/')
+    return path:sub(#prefix + 1)
+  end
+  return path
+end
+
+-- Keep the right side of the text (usually a file name) and mark the cut with
+-- a leading ellipsis.
+M.truncate_left = function(text, width)
+  if text == nil then return nil end
+  if width <= 0 then return '' end
+  if vim.fn.strdisplaywidth(text) <= width then return text end
+
+  local marker = '…'
+  local available = width - vim.fn.strdisplaywidth(marker)
+  if available <= 0 then return marker end
+
+  local suffix, suffix_width = '', 0
+  for index = vim.fn.strchars(text) - 1, 0, -1 do
+    local char = vim.fn.strcharpart(text, index, 1)
+    local char_width = vim.fn.strdisplaywidth(char)
+    if suffix_width + char_width > available then break end
+    suffix = char .. suffix
+    suffix_width = suffix_width + char_width
+  end
+  return marker .. suffix
+end
+
 M.exists = function(path)
   return vim.uv.fs_lstat(path) ~= nil
 end

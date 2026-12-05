@@ -22,6 +22,11 @@ local highlights = {
   FilessNewIcon = { link = 'Comment' },
   FilessClipboardCut = { link = 'DiffDelete' },
   FilessClipboardCopy = { link = 'DiffAdd' },
+  FilessStatusHeader = { link = 'Title' },
+  FilessStatusCreate = { link = 'DiffAdd' },
+  FilessStatusDelete = { link = 'DiffDelete' },
+  FilessStatusChange = { link = 'DiffChange' },
+  FilessStatusCopy = { link = 'DiffText' },
 }
 
 local function define_highlights()
@@ -76,7 +81,7 @@ M.setup = function(opts)
   set_command('FilessClose', function() M.close() end, 'Close filess file explorer')
   set_command('FilessToggle', function() M.toggle() end, 'Toggle filess file explorer')
   set_command('FilessSync', function() M.synchronize() end, 'Synchronize filess file explorer')
-  set_command('FilessClipboard', function() M.clipboard() end, 'Toggle filess clipboard panel')
+  set_command('FilessStatus', function() M.status() end, 'Toggle filess status window')
 
   return M
 end
@@ -104,13 +109,13 @@ M.synchronize = function()
   return require('filess.sync').synchronize()
 end
 
-M.clipboard = function()
+M.status = function()
   local explorer = state.active()
   if explorer == nil then
     vim.notify('filess: no active explorer', vim.log.levels.WARN, { title = 'filess' })
     return
   end
-  return require('filess.clipboard').toggle_panel(explorer)
+  return require('filess.status').toggle(explorer)
 end
 
 M.refresh = function()
