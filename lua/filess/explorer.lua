@@ -32,7 +32,53 @@ local function window_height()
   elseif vim.o.showtabline == 1 and #vim.api.nvim_list_tabpages() > 1 then
     tabline = 1
   end
-  return tabline, math.max(1, vim.o.lines - tabline - 3)
+  local has_statusline = vim.o.laststatus > 0
+  local max_height = vim.o.lines - vim.o.cmdheight - (tabline == 1 and 1 or 0) - (has_statusline and 1 or 0) - 2
+  return tabline, math.max(1, max_height)
+end
+
+local function content_height(view, max_height)
+  local n_lines = vim.api.nvim_buf_line_count(view.buf)
+  return math.max(1, math.min(n_lines, max_height))
+end
+
+local function cursor_path_for(explorer, depth)
+  local path = explorer.branch[depth]
+  local view = explorer.views[path]
+  if view == nil or not view_mod.is_valid_buf(view.buf) then return nil end
+
+  local win = explorer.win_by_depth[depth]
+  local lnum = view.cursor and view.cursor[1] or 1
+  if is_valid_win(win) then lnum = vim.api.nvim_win_get_cursor(win)[1] end
+  if view.edited then view_mod.refresh_meta(explorer, view) end
+
+  local meta = view.meta and view.meta[lnum]
+  if meta == nil or meta.is_blank then return path .. '/\0' end
+  if meta.path_id ~= nil then
+    local indexed = path_index.get(meta.path_id)
+    if indexed ~= nil then return util.norm(indexed) end
+  end
+  if meta.path ~= nil then return util.norm(meta.path) end
+
+  local name = util.strip_trailing_slash(meta.name)
+  if name == nil or name == '' then return path .. '/\0' end
+  return util.join(path, name)
+end
+
+-- Keep the branch in sync with cursors: if the focused (or parent) column
+-- points at entry X, a column to the right must only remain when it shows X.
+M.sync_cursor_and_branch = function(explorer, depth)
+  explorer = get_explorer(explorer)
+  if explorer == nil or depth == nil or depth < 1 or depth >= #explorer.branch then return false end
+
+  local cursor_path = cursor_path_for(explorer, depth)
+  if cursor_path == nil or util.norm(cursor_path) == util.norm(explorer.branch[depth + 1]) then
+    return false
+  end
+
+  for index = depth + 1, #explorer.branch do explorer.branch[index] = nil end
+  explorer.depth_focus = clamp(explorer.depth_focus, 1, math.max(1, #explorer.branch))
+  return true
 end
 
 local function focused_depth(explorer)
@@ -151,7 +197,9 @@ M.update_preview = function(explorer)
   if preview_col + preview_width + gap > vim.o.columns then close_preview(explorer); return end
 
   local preview = explorer.preview
-  if not is_valid_win(preview.win) then
+  local _, max_height = window_height()
+
+  if not is_valid_buf(preview.buf) then
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_name(buf, string.format('filess-preview://%d', buf))
     vim.bo[buf].buftype = 'nofile'
@@ -159,12 +207,32 @@ M.update_preview = function(explorer)
     vim.bo[buf].swapfile = false
     vim.bo[buf].buflisted = false
     vim.bo[buf].modifiable = true
-    local preview_win = vim.api.nvim_open_win(buf, false, {
+    preview.buf, preview.path = buf, nil
+    explorer.preview = preview
+  end
+
+  if preview.path ~= meta.path then
+    preview.path = meta.path
+    local lines = read_preview_lines(meta.path, max_height)
+    vim.bo[preview.buf].modifiable = true
+    vim.api.nvim_buf_set_lines(preview.buf, 0, -1, false, lines)
+    local filetype = ''
+    if not meta.is_dir then
+      local ok, ft = pcall(vim.filetype.match, { filename = meta.path })
+      if ok and ft ~= nil then filetype = ft end
+    end
+    vim.bo[preview.buf].filetype = filetype
+    vim.bo[preview.buf].modifiable = false
+  end
+
+  local preview_height = math.max(1, math.min(max_height, vim.api.nvim_buf_line_count(preview.buf)))
+  if not is_valid_win(preview.win) then
+    local preview_win = vim.api.nvim_open_win(preview.buf, false, {
       relative = 'editor',
       row = win_config.row,
       col = preview_col,
       width = preview_width,
-      height = win_config.height,
+      height = preview_height,
       style = 'minimal',
       border = explorer.opts.windows.border,
       title = { { ' Preview ', 'FilessTitle' } },
@@ -179,31 +247,16 @@ M.update_preview = function(explorer)
     vim.wo[preview_win].wrap = false
     vim.wo[preview_win].cursorline = false
     vim.wo[preview_win].winhighlight = 'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle'
-    preview = { win = preview_win, buf = buf, path = nil }
-    explorer.preview = preview
+    preview.win = preview_win
   else
+    if vim.api.nvim_win_get_buf(preview.win) ~= preview.buf then
+      pcall(vim.api.nvim_win_set_buf, preview.win, preview.buf)
+    end
     local config = vim.api.nvim_win_get_config(preview.win)
     config.row, config.col = win_config.row, preview_col
-    config.width, config.height = preview_width, win_config.height
+    config.width, config.height = preview_width, preview_height
     pcall(vim.api.nvim_win_set_config, preview.win, config)
   end
-
-  if preview.path == meta.path and is_valid_buf(preview.buf) then return end
-  preview.path = meta.path
-
-  local max_lines = math.max(1, vim.api.nvim_win_get_height(preview.win))
-  local lines = read_preview_lines(meta.path, max_lines)
-  vim.bo[preview.buf].modifiable = true
-  vim.api.nvim_buf_set_lines(preview.buf, 0, -1, false, lines)
-  local filetype = ''
-  if meta.is_dir then
-    filetype = ''
-  else
-    local ok, ft = pcall(vim.filetype.match, { filename = meta.path })
-    if ok and ft ~= nil then filetype = ft end
-  end
-  vim.bo[preview.buf].filetype = filetype
-  vim.bo[preview.buf].modifiable = false
 end
 
 local function ensure_preview_window(explorer)
@@ -234,7 +287,10 @@ M.ensure_windows = function(explorer)
   if explorer == nil or explorer.closing then return end
   if #explorer.branch == 0 then return end
 
-  local tabline, height = window_height()
+  for depth = 1, #explorer.branch - 1 do M.sync_cursor_and_branch(explorer, depth) end
+  if #explorer.branch == 0 then return end
+
+  local tabline, max_height = window_height()
   local depth_focus = focused_depth(explorer)
   explorer.depth_focus = depth_focus
 
@@ -278,6 +334,7 @@ M.ensure_windows = function(explorer)
   for depth = from, to do
     local data = wanted[depth]
     local win = explorer.win_by_depth[depth]
+    local height = content_height(data.view, max_height)
     if not is_valid_win(win) then
       win = create_window(explorer, data.view, depth, tabline, data.col, data.width, height)
       explorer.win_by_depth[depth] = win
@@ -299,6 +356,26 @@ M.ensure_windows = function(explorer)
 
   M.update_window_titles(explorer)
   ensure_preview_window(explorer)
+end
+
+M.update_window_heights = function(explorer)
+  explorer = get_explorer(explorer)
+  if explorer == nil or explorer.closing then return end
+  local tabline, max_height = window_height()
+  for depth, win in pairs(explorer.win_by_depth) do
+    if is_valid_win(win) then
+      local view = explorer.views[explorer.branch[depth]]
+      if view ~= nil and view_mod.is_valid_buf(view.buf) then
+        local height = content_height(view, max_height)
+        local config = vim.api.nvim_win_get_config(win)
+        if config.height ~= height or config.row ~= tabline then
+          config.row, config.height = tabline, height
+          pcall(vim.api.nvim_win_set_config, win, config)
+        end
+      end
+    end
+  end
+  M.update_preview(explorer)
 end
 
 local function focus_window(explorer)
@@ -632,6 +709,7 @@ local function setup_autocmds(explorer)
       if data ~= nil and data.view ~= nil then
         data.view.cursor = vim.api.nvim_win_get_cursor(win)
       end
+      if M.sync_cursor_and_branch(explorer, depth) then M.ensure_windows(explorer) end
       if depth == explorer.depth_focus then M.update_preview(explorer) end
     end,
   })

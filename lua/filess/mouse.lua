@@ -17,16 +17,18 @@ local function at_mouse()
   if data == nil or data.explorer ~= explorer then return nil end
   local view = data.view
   local lnum = pos.line
+  local valid_line = lnum > 0 and lnum <= vim.api.nvim_buf_line_count(view.buf)
 
   vim.api.nvim_set_current_win(pos.winid)
+  if valid_line then
+    pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
+    view.cursor = { lnum, math.max(pos.column - 1, 0) }
+  end
+  -- Cursor must be in place before set_depth/ensure_windows so a click on a
+  -- different entry can trim the stale column to its right.
   require('filess.explorer').set_depth(explorer, depth, { focus = true })
 
-  if lnum == 0 or lnum > vim.api.nvim_buf_line_count(view.buf) then
-    return pos, explorer, view, nil, depth
-  end
-
-  pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
-  view.cursor = { lnum, math.max(pos.column - 1, 0) }
+  if not valid_line then return pos, explorer, view, nil, depth end
   return pos, explorer, view, view.meta[lnum], depth
 end
 
@@ -91,6 +93,7 @@ local function insert_new_line(explorer, folder)
   view.edited = true
   require('filess.view').refresh_meta(explorer, view)
   require('filess.view').decorate(explorer, view)
+  require('filess.explorer').update_window_heights(explorer)
   if folder then util.notify('End the name with / to create a directory', vim.log.levels.INFO) end
   vim.cmd('startinsert!')
 end

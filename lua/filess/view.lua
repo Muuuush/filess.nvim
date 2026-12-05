@@ -155,7 +155,10 @@ M.on_edit = function(explorer, view)
   M.refresh_meta(explorer, view)
   M.decorate(explorer, view)
   local ok = pcall(require, 'filess.explorer')
-  if ok then require('filess.explorer').update_window_titles(explorer) end
+  if ok then
+    require('filess.explorer').update_window_titles(explorer)
+    require('filess.explorer').update_window_heights(explorer)
+  end
 end
 
 M.ensure = function(explorer, path)
@@ -268,6 +271,7 @@ M.insert_line = function(explorer, view, line, is_dir)
   M.refresh_meta(explorer, view)
   M.decorate(explorer, view)
   require('filess.explorer').update_window_titles(explorer)
+  require('filess.explorer').update_window_heights(explorer)
   return target
 end
 
@@ -283,6 +287,7 @@ M.delete_lines = function(explorer, view, lnums)
   M.refresh_meta(explorer, view)
   M.decorate(explorer, view)
   require('filess.explorer').update_window_titles(explorer)
+  require('filess.explorer').update_window_heights(explorer)
 end
 
 M.mark_synced = function(explorer, view)

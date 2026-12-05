@@ -455,7 +455,59 @@ do
   require('filess.mouse').on_click(1, false, false)
   check(ex.depth_focus == 1, 'clicking a parent column goes back')
 
+  -- Clicking another parent entry must close the stale child column.
+  mock(2, 2)
+  require('filess.mouse').on_click(1, false, false)
+  check(#ex.branch == 1 and ex.win_by_depth[2] == nil, 'mouse click trims stale child column')
+
   vim.fn.getmousepos = original_getmousepos
+  close(ex)
+end
+
+-- Moving the cursor after go_out closes the stale child column ---------------
+section('cursor move trims stale child column')
+do
+  local root = new_root('trimchild')
+  write_file(root .. '/one/a.txt', 'a')
+  write_file(root .. '/two/b.txt', 'b')
+  local ex = open(root)
+  go_in(ex, 'one')
+  check(ex.branch[2] == util.norm(root .. '/one'), 'child column is open')
+  require('filess.explorer').go_out()
+  check(ex.branch[2] == util.norm(root .. '/one'), 'go_out keeps the current child column initially')
+
+  local parent_win = ex.win_by_depth[1]
+  local root_view = ex.views[root]
+  local two_lnum = line_of(root_view, 'two')
+  vim.api.nvim_set_current_win(parent_win)
+  vim.api.nvim_win_set_cursor(parent_win, { two_lnum, 0 })
+  vim.api.nvim_exec_autocmds('CursorMoved', {})
+  check(#ex.branch == 1, 'moving to another entry trims the child column')
+  check(ex.win_by_depth[2] == nil and #ex.windows == 1, 'stale child window is closed')
+
+  go_in(ex, 'two')
+  check(ex.branch[2] == util.norm(root .. '/two'), 'can enter the new entry after trimming')
+  close(ex)
+end
+
+-- Window height follows content ----------------------------------------------
+section('adaptive window height')
+do
+  local root = new_root('height')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  local ex = open(root)
+  local root_view = ex.views[root]
+  local win = ex.win_by_depth[1]
+  check(vim.api.nvim_win_get_height(win) == 2, 'window height starts at two entries')
+
+  vim.api.nvim_buf_set_lines(root_view.buf, -1, -1, false, { 'c.txt' })
+  require('filess.view').on_edit(ex, root_view)
+  check(vim.api.nvim_win_get_height(win) == 3, 'window grows when a line is added')
+
+  vim.api.nvim_buf_set_lines(root_view.buf, 2, 3, false, {})
+  require('filess.view').on_edit(ex, root_view)
+  check(vim.api.nvim_win_get_height(win) == 2, 'window shrinks when a line is removed')
   close(ex)
 end
 
