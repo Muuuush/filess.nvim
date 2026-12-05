@@ -459,6 +459,26 @@ do
   close(ex)
 end
 
+-- Switching to a different child directory reuses the column window ---------
+section('switch child directory after go_out')
+do
+  local root = new_root('switch')
+  write_file(root .. '/one/a.txt', 'a')
+  write_file(root .. '/two/b.txt', 'b')
+  local ex = open(root)
+  go_in(ex, 'one')
+  check(ex.branch[2] == util.norm(root .. '/one'), 'entered first child')
+  require('filess.explorer').go_out()
+  check(ex.depth_focus == 1, 'went back to parent')
+  local ok, err = pcall(go_in, ex, 'two')
+  check(ok, 'entering a different child does not fail: ' .. tostring(err))
+  check(ex.branch[2] == util.norm(root .. '/two'), 'branch points at second child')
+  local child_view = ex.views[util.norm(root .. '/two')]
+  check(child_view ~= nil, 'second child has a view')
+  check(vim.api.nvim_win_get_buf(ex.win_by_depth[2]) == child_view.buf, 'reused column shows the new child buffer')
+  close(ex)
+end
+
 -- Rename a directory and rebase the open branch ------------------------------
 section('directory rename rebases branch')
 do

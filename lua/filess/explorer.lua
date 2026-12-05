@@ -83,7 +83,6 @@ local function create_window(explorer, view, depth, row, col, width, height)
   vim.wo[win].scrolloff = 0
   vim.wo[win].sidescrolloff = 0
   vim.wo[win].spell = false
-  pcall(function() vim.wo[win].winfixbuf = true end)
   set_window_hl(win, depth == explorer.depth_focus)
   local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
   if ok then statuscolumn.setup_window(win) end
