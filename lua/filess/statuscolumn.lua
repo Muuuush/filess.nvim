@@ -78,7 +78,7 @@ M.refresh = function(explorer, view)
       line_hl = pending.source[full]
     elseif meta.path_id ~= nil and clipboard_ids[meta.path_id] then
       -- Reusable copy source (or a cut before its pending action is visible).
-      line_hl = 'FilessPendingSource'
+      line_hl = 'FilessPendingCopySource'
     end
     if line_hl ~= nil then
       pcall(vim.api.nvim_buf_set_extmark, view.buf, ns_line, lnum - 1, 0, {

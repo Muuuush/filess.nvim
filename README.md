@@ -155,9 +155,10 @@ prefixes `NEW`, `RE`, `CP`, `MV`, and `DEL`.
 - In the window: `d` removes the clipboard entry or reverts the pending change
   under the cursor, `D` clears with confirmation, `q` or `<Esc>` closes it.
 - Pending changes with two paths use two lines.
-- In the explorer, copy/move targets use their operation color. Copy/move
-  sources use a faint source highlight; a cut which will be deleted uses the
-  delete color.
+- In the explorer, copy/move targets link to `Added`; copy sources link to
+  `MoreMsg`, and move sources link to `Comment`. A cut which will be deleted
+  uses the delete highlight. The `CP` and `MV` status lines link to `MoreMsg`
+  and `Special`. All pending highlights are links to built-in groups.
 - Paths are relative to the project root (Git root, otherwise the working
   directory); paths outside stay absolute. Long paths are left-truncated with
   `…`, unless `wrap` is enabled in the status window.

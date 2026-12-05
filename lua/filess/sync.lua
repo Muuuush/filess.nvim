@@ -221,8 +221,8 @@ M.compute = function(explorer)
 end
 
 -- Line highlights for the explorer gutter/statuscolumn and directory preview.
--- Targets use the operation highlight. Copy/move sources use a deliberately
--- faint source highlight; a cut which will be deleted uses the delete color.
+-- Targets share the Added link; copy and move sources use distinct built-in
+-- links. A cut which will be deleted uses the delete color.
 M.pending_line_highlights = function(explorer)
   local target, source = {}, {}
   for _, action in ipairs(M.compute(explorer)) do
@@ -233,11 +233,11 @@ M.pending_line_highlights = function(explorer)
     elseif action.action == 'delete' then
       if from ~= nil then source[from] = 'FilessStatusDelete' end
     elseif action.action == 'copy' then
-      if to ~= nil then target[to] = 'FilessStatusCopy' end
-      if from ~= nil then source[from] = 'FilessPendingSource' end
+      if to ~= nil then target[to] = 'FilessPendingTarget' end
+      if from ~= nil then source[from] = 'FilessPendingCopySource' end
     elseif action.action == 'move' then
-      if to ~= nil then target[to] = 'FilessStatusMove' end
-      if from ~= nil then source[from] = 'FilessPendingSource' end
+      if to ~= nil then target[to] = 'FilessPendingTarget' end
+      if from ~= nil then source[from] = 'FilessPendingMoveSource' end
     elseif action.action == 'rename' then
       if to ~= nil then target[to] = 'FilessStatusChange' end
     end

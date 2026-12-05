@@ -130,6 +130,19 @@ do
   check(config.defaults.mappings.reset == '<BS>', 'reset defaults to Backspace')
 end
 
+-- Pending highlight links ----------------------------------------------------
+section('pending highlight links')
+do
+  local function link(name)
+    return vim.api.nvim_get_hl(0, { name = name, link = true }).link
+  end
+  check(link('FilessPendingMoveSource') == 'Comment', 'move source links to Comment')
+  check(link('FilessPendingCopySource') == 'MoreMsg', 'copy source links to MoreMsg')
+  check(link('FilessPendingTarget') == 'Added', 'copy/move target links to Added')
+  check(link('FilessStatusCopy') == 'MoreMsg', 'CP pending change links to MoreMsg')
+  check(link('FilessStatusMove') == 'Special', 'MV pending change links to Special')
+end
+
 -- Path helpers ---------------------------------------------------------------
 section('path helpers')
 do
@@ -912,15 +925,15 @@ do
     'explorer rename target uses the rename highlight')
   check(line_hl(view, line_of(view, 'del.txt')) == 'FilessStatusDelete',
     'explorer delete source uses the delete highlight')
-  check(line_hl(view, line_of(view, 'copy.txt')) == 'FilessPendingSource',
+  check(line_hl(view, line_of(view, 'copy.txt')) == 'FilessPendingCopySource',
     'explorer copy source uses the faint source highlight')
-  check(line_hl(view, line_of(view, 'move.txt')) == 'FilessPendingSource',
+  check(line_hl(view, line_of(view, 'move.txt')) == 'FilessPendingMoveSource',
     'explorer move source uses the faint source highlight')
   check(line_hl(view, line_of(view, 'new.txt')) == 'FilessStatusCreate',
     'explorer create target uses the create highlight')
-  check(line_hl(dst, line_of(dst, 'copy.txt')) == 'FilessStatusCopy',
+  check(line_hl(dst, line_of(dst, 'copy.txt')) == 'FilessPendingTarget',
     'explorer copy target uses the copy highlight')
-  check(line_hl(dst, line_of(dst, 'move.txt')) == 'FilessStatusMove',
+  check(line_hl(dst, line_of(dst, 'move.txt')) == 'FilessPendingTarget',
     'explorer move target uses the move highlight')
   close(ex)
 end
@@ -1490,7 +1503,7 @@ do
   check(vim.tbl_contains(preview_lines, 'b.txt'), 'preview shows the pending pasted target')
   cut_hl = 0
   for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(ex.preview.buf, -1, 0, -1, { details = true })) do
-    if mark[4].line_hl_group == 'FilessStatusMove' then cut_hl = cut_hl + 1 end
+    if mark[4].line_hl_group == 'FilessPendingTarget' then cut_hl = cut_hl + 1 end
   end
   check(cut_hl == 1, 'preview highlights the pending target')
   close(ex)

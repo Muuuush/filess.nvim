@@ -26,8 +26,11 @@ local highlights = {
   FilessStatusCreate = { link = 'DiffAdd' },
   FilessStatusDelete = { link = 'DiffDelete' },
   FilessStatusChange = { link = 'DiffChange' },
-  FilessStatusCopy = { link = 'DiffText' },
-  FilessStatusMove = { link = 'DiagnosticWarn' },
+  FilessStatusCopy = { link = 'MoreMsg' },
+  FilessStatusMove = { link = 'Special' },
+  FilessPendingCopySource = { link = 'MoreMsg' },
+  FilessPendingMoveSource = { link = 'Comment' },
+  FilessPendingTarget = { link = 'Added' },
   FilessPendingSource = { link = 'Comment' },
 }
 
