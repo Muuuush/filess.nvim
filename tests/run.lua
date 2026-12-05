@@ -746,6 +746,20 @@ do
   check(text:find('RENAME', 1, true) ~= nil, 'status labels renames')
   check(text:find('renamed.txt', 1, true) ~= nil, 'status shows the rename target')
 
+  local ns = vim.api.nvim_get_namespaces()['filess_status']
+  local marks = vim.api.nvim_buf_get_extmarks(ex.status.buf, ns, 0, -1, { details = true })
+  local hl_by_line = {}
+  for _, mark in ipairs(marks) do
+    hl_by_line[mark[2] + 1] = mark[4] and mark[4].line_hl_group
+  end
+  local pending_row
+  for index, line in ipairs(lines) do
+    if line:find('Pending changes', 1, true) ~= nil then pending_row = index end
+  end
+  check(hl_by_line[pending_row] == 'FilessStatusHeader', 'pending header keeps its highlight')
+  check(hl_by_line[#lines] ~= nil and hl_by_line[#lines]:find('FilessStatus') == 1,
+    'last pending change is highlighted')
+
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
   lines = vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)

@@ -105,7 +105,9 @@ local function build_content(explorer, text_width, entries)
 
   local function add(text, hl)
     table.insert(lines, text)
-    table.insert(highlights, hl)
+    -- `false` keeps the highlight table aligned with line numbers when a
+    -- line has no highlight (for example the blank separator).
+    table.insert(highlights, hl or false)
     return #lines
   end
 
@@ -148,7 +150,7 @@ local function set_buffer(explorer, content)
 
   local icons_enabled = explorer.opts.content.icons ~= false
   for index, _ in ipairs(content.lines) do
-    local hl = content.highlights[index]
+    local hl = content.highlights[index] or nil
     local entry_index = content.entry_rows[index]
     local entry = entry_index and content.entries[entry_index] or nil
     local sign_text, sign_hl
