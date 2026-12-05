@@ -85,6 +85,7 @@ require('filess').setup({
 ```vim
 :Filess
 :Filess /path/to/directory
+:Filess /path/to/file
 :FilessClose
 :FilessToggle
 :FilessSync
@@ -100,14 +101,16 @@ require('filess').toggle()
 require('filess').synchronize()
 require('filess').clipboard()
 require('filess').refresh()
+require('filess').get_state()
 ```
 
 `:FilessClipboard` (and `filess.clipboard()`) toggles the clipboard panel
 manually. The panel otherwise opens and closes automatically.
+Opening a file path shows its parent directory with that file selected.
 
 ## Buffer editing
 
-Each directory is a normal editable buffer containing only file names.
+Each directory is an editable `nofile` buffer containing only file names.
 Per-line identity is stored in extmarks, so editing a name does not expose
 implementation prefixes in the text. Replacing the whole line keeps the entry
 identity (a rename); deleting the line deletes the entry.
@@ -170,6 +173,12 @@ Other behavior:
 become deletions, matching mini.files' cut semantics. Source files stay on disk
 until synchronization.
 
+## LSP file operations
+
+When a client advertises file-operation support, synchronization sends
+`will*` requests and `did*` notifications for creates, deletes, and renames.
+Set `options.lsp_timeout` to `0` to disable both.
+
 ## Icons and status column
 
 Icons are drawn in a one-cell gutter using extmark signs, not as buffer text.
@@ -206,9 +215,6 @@ Drag and drop is intentionally deferred.
   explorer sessions or Neovim restarts.
 - There is no system clipboard integration for file entries.
 - No bookmarks, reveal-cwd, help window, or default directory explorer yet.
-- LSP `willCreateFiles` / `willDeleteFiles` / `willRenameFiles` and their
-  `did*` counterparts are implemented for clients advertising file-operation
-  capabilities.
 - Linux is the primary target. Windows/macOS path edge cases are not yet
   hardened.
 - The clipboard operations are linear: if many entries share a basename,
@@ -221,7 +227,8 @@ Drag and drop is intentionally deferred.
 ```
 
 The test suite uses headless Neovim, temporary directories, mocked
-`getmousepos()`, and asserts both buffer and filesystem state.
+`getmousepos()`, and asserts both buffer and filesystem state. It disables swap
+files so loaded test buffers do not depend on the user's swap directory.
 
 ## License
 

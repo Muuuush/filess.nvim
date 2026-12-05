@@ -62,11 +62,6 @@ M.is_dir = function(path)
   return fs_type == 'directory'
 end
 
-M.is_file = function(path)
-  local fs_type = M.type(path)
-  return fs_type == 'file'
-end
-
 M.default_sort = function(entries)
   local res = vim.deepcopy(entries)
   table.sort(res, function(a, b)
@@ -118,15 +113,6 @@ end
 
 M.confirm = function(msg, choices, default)
   return vim.fn.confirm(msg, choices, default or 1, 'Question')
-end
-
-M.sleep = function(ms)
-  vim.wait(ms or 1, function() return false end)
-end
-
-M.basename_no_slash = function(name)
-  local res = M.strip_trailing_slash(name)
-  return res or name
 end
 
 return M

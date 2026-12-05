@@ -44,12 +44,6 @@ M.toggle = function(explorer, meta)
   refresh(explorer)
 end
 
-M.add = function(explorer, meta)
-  if meta == nil or meta.path_id == nil then return end
-  ensure(explorer)[meta.path_id] = true
-  refresh(explorer)
-end
-
 M.is_selected = function(explorer, path_id)
   if explorer == nil or path_id == nil then return false end
   local selection = explorer.selection or {}
@@ -109,13 +103,6 @@ M.visual_items = function(explorer, view, from_lnum, to_lnum)
     end
   end
   return res
-end
-
-M.current_view_and_meta = function(explorer)
-  local ok, view_mod = pcall(require, 'filess.view')
-  if not ok then return nil, nil, nil end
-  local meta, view, lnum = view_mod.entry_at_cursor(explorer)
-  return view, meta, lnum
 end
 
 return M

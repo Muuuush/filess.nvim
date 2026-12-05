@@ -54,7 +54,7 @@ local function remove_at(explorer, index)
   refresh_decor(explorer)
 end
 
-local function add_cut_entries(explorer, items)
+local function add_entries(explorer, items, op)
   local clipboard = ensure(explorer)
   local candidates = {}
   for _, item in ipairs(items) do
@@ -72,51 +72,13 @@ local function add_cut_entries(explorer, items)
   local added = 0
   for _, item in ipairs(candidates) do
     local meta = item.meta
-    local _, existing_index = find_entry(explorer, meta.path_id, 'copy')
-    if existing_index ~= nil then table.remove(clipboard.entries, existing_index) end
-    if find_entry(explorer, meta.path_id, 'cut') == nil then
-      table.insert(clipboard.entries, {
-        op = 'cut',
-        path_id = meta.path_id,
-        path = meta.path,
-        name = meta.name,
-        is_dir = meta.is_dir,
-        is_link = meta.is_link,
-        line = item.line,
-        source_buf = item.view.buf,
-        source_dir = item.view.path,
-        pasted = false,
-        batch = batch,
-      })
-      added = added + 1
+    if op == 'cut' then
+      local _, copy_index = find_entry(explorer, meta.path_id, 'copy')
+      if copy_index ~= nil then table.remove(clipboard.entries, copy_index) end
     end
-  end
-  if added > 0 then clipboard.batch_seq = batch end
-
-  return added
-end
-
-local function add_copy_entries(explorer, items)
-  local clipboard = ensure(explorer)
-  local candidates = {}
-  for _, item in ipairs(items) do
-    local meta = item.meta
-    if meta ~= nil and meta.path_id ~= nil and not meta.is_blank then
-      table.insert(candidates, item)
-    end
-  end
-  if #candidates == 0 then return 0 end
-
-  -- Non-incremental mode keeps one batch at a time.
-  if not clipboard.incremental then clear_entries_impl(explorer) end
-
-  local batch = clipboard.batch_seq + 1
-  local added = 0
-  for _, item in ipairs(candidates) do
-    local meta = item.meta
-    if find_entry(explorer, meta.path_id) == nil then
-      table.insert(clipboard.entries, {
-        op = 'copy',
+    if find_entry(explorer, meta.path_id, op == 'cut' and 'cut' or nil) == nil then
+      local entry = {
+        op = op,
         path_id = meta.path_id,
         path = meta.path,
         name = meta.name,
@@ -126,7 +88,9 @@ local function add_copy_entries(explorer, items)
         source_buf = item.view.buf,
         source_dir = item.view.path,
         batch = batch,
-      })
+      }
+      if op == 'cut' then entry.pasted = false end
+      table.insert(clipboard.entries, entry)
       added = added + 1
     end
   end
@@ -146,7 +110,7 @@ M.cut = function(explorer)
   if not ok then return end
   local items = selection.items(explorer)
   if #items == 0 then return notify_empty('cut') end
-  local added = add_cut_entries(explorer, items)
+  local added = add_entries(explorer, items, 'cut')
   selection.clear(explorer)
   local explorer_mod = require('filess.explorer')
   explorer_mod.update_window_titles(explorer)
@@ -164,7 +128,7 @@ M.copy = function(explorer)
   if not ok then return end
   local items = selection.items(explorer)
   if #items == 0 then return notify_empty('copy') end
-  local added = add_copy_entries(explorer, items)
+  local added = add_entries(explorer, items, 'copy')
   selection.clear(explorer)
   M.auto_open_panel(explorer)
   refresh_decor(explorer)
@@ -201,7 +165,7 @@ M.cut_visual = function(explorer)
   local items = visual_items(explorer)
   pcall(vim.cmd, 'normal! \27')
   if #items == 0 then return notify_empty('cut') end
-  local added = add_cut_entries(explorer, items)
+  local added = add_entries(explorer, items, 'cut')
   M.auto_open_panel(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: cut %d item(s)', added))
@@ -214,7 +178,7 @@ M.copy_visual = function(explorer)
   local items = visual_items(explorer)
   pcall(vim.cmd, 'normal! \27')
   if #items == 0 then return notify_empty('copy') end
-  local added = add_copy_entries(explorer, items)
+  local added = add_entries(explorer, items, 'copy')
   M.auto_open_panel(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: copied %d item(s)', added))

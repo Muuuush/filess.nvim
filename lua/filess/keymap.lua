@@ -2,96 +2,47 @@ local state = require('filess.state')
 
 local M = {}
 
-local function explorer_for(buf)
-  local data = state.view(buf)
-  return data and data.explorer or nil
-end
+local actions = {
+  { 'n', 'close', 'close', function() require('filess.explorer').close() end },
+  { 'n', 'go_in', 'go in', function() require('filess.explorer').go_in() end },
+  { 'n', 'go_in_plus', 'go in and close', function() require('filess.explorer').go_in({ close_on_file = true }) end },
+  { 'n', 'go_out', 'go out', function() require('filess.explorer').go_out() end },
+  { 'n', 'go_out_plus', 'go out and trim', function() require('filess.explorer').go_out_plus() end },
+  { 'n', 'trim_left', 'trim left', function(ex) require('filess.explorer').trim_left(ex) end },
+  { 'n', 'trim_right', 'trim right', function(ex) require('filess.explorer').trim_right(ex) end },
+  { 'n', 'reset', 'reset', function(ex) require('filess.explorer').reset(ex) end },
+  { 'n', 'sync', 'synchronize', function() require('filess.sync').synchronize() end },
+  { 'n', 'refresh', 'refresh', function() require('filess.explorer').refresh() end },
+  { 'n', 'toggle_clipboard', 'toggle incremental clipboard', function(ex) require('filess.clipboard').toggle_incremental(ex) end },
+  { 'n', 'clear_clipboard', 'clear clipboard', function(ex) require('filess.clipboard').clear_all(ex) end },
+  { 'n', 'cut', 'cut', function() require('filess.clipboard').cut() end },
+  { 'n', 'copy', 'copy', function() require('filess.clipboard').copy() end },
+  { 'n', 'paste', 'paste', function() require('filess.clipboard').paste() end },
+  { 'n', 'clear_selection', 'clear selection', function(ex) require('filess.selection').clear(ex) end },
+}
 
-local function map(buf, mode, lhs, rhs, desc)
+local visual_actions = {
+  { 'd', 'cut visual selection', function() require('filess.clipboard').cut_visual() end },
+  { 'y', 'copy visual selection', function() require('filess.clipboard').copy_visual() end },
+}
+
+local function map(buf, mode, lhs, action, desc)
   if lhs == nil or lhs == '' then return end
   vim.keymap.set(mode, lhs, function()
-    local explorer = explorer_for(buf)
-    if explorer == nil then return end
-    rhs(explorer)
-  end, { buffer = buf, silent = true, nowait = true, desc = desc })
+    local data = state.view(buf)
+    if data ~= nil then action(data.explorer) end
+  end, { buffer = buf, silent = true, nowait = true, desc = 'filess: ' .. desc })
 end
 
 M.setup_buffer = function(buf, explorer)
-  local config = explorer.opts
-  local mappings = config.mappings
+  for _, binding in ipairs(actions) do
+    map(buf, binding[1], explorer.opts.mappings[binding[2]], binding[4], binding[3])
+  end
 
-  map(buf, 'n', mappings.close, function(ex)
-    require('filess.explorer').close()
-  end, 'filess: close')
-
-  map(buf, 'n', mappings.go_in, function(ex)
-    require('filess.explorer').go_in()
-  end, 'filess: go in')
-
-  map(buf, 'n', mappings.go_in_plus, function(ex)
-    require('filess.explorer').go_in({ close_on_file = true })
-  end, 'filess: go in and close')
-
-  map(buf, 'n', mappings.go_out, function(ex)
-    require('filess.explorer').go_out()
-  end, 'filess: go out')
-
-  map(buf, 'n', mappings.go_out_plus, function(ex)
-    require('filess.explorer').go_out_plus()
-  end, 'filess: go out and trim')
-
-  map(buf, 'n', mappings.trim_left, function(ex)
-    require('filess.explorer').trim_left(ex)
-  end, 'filess: trim left')
-
-  map(buf, 'n', mappings.trim_right, function(ex)
-    require('filess.explorer').trim_right(ex)
-  end, 'filess: trim right')
-
-  map(buf, 'n', mappings.reset, function(ex)
-    require('filess.explorer').reset(ex)
-  end, 'filess: reset')
-
-  map(buf, 'n', mappings.sync, function(ex)
-    require('filess.sync').synchronize()
-  end, 'filess: synchronize')
-
-  map(buf, 'n', mappings.refresh, function(ex)
-    require('filess.explorer').refresh()
-  end, 'filess: refresh')
-
-  map(buf, 'n', mappings.toggle_clipboard, function(ex)
-    require('filess.clipboard').toggle_incremental(ex)
-  end, 'filess: toggle incremental clipboard')
-
-  map(buf, 'n', mappings.clear_clipboard, function(ex)
-    require('filess.clipboard').clear_all(ex)
-  end, 'filess: clear clipboard')
-
-  map(buf, 'n', mappings.cut, function(ex)
-    require('filess.clipboard').cut()
-  end, 'filess: cut')
-
-  map(buf, 'n', mappings.copy, function(ex)
-    require('filess.clipboard').copy()
-  end, 'filess: copy')
-
-  map(buf, 'n', mappings.paste, function(ex)
-    require('filess.clipboard').paste()
-  end, 'filess: paste')
-
-  map(buf, 'n', mappings.clear_selection, function(ex)
-    require('filess.selection').clear(ex)
-  end, 'filess: clear selection')
-
-  -- Visual line selection acts directly on the current range.
-  map(buf, 'x', 'd', function(ex)
-    require('filess.clipboard').cut_visual()
-  end, 'filess: cut visual selection')
-
-  map(buf, 'x', 'y', function(ex)
-    require('filess.clipboard').copy_visual()
-  end, 'filess: copy visual selection')
+  -- Visual selection uses the current range rather than the configured normal mapping.
+  for _, binding in ipairs(visual_actions) do
+    map(buf, 'x', binding[1], binding[3], binding[2])
+  end
 end
 
 return M

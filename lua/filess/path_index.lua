@@ -36,18 +36,6 @@ M.get_id = function(path)
   return path_to_id[path]
 end
 
--- Update a single path. Used after a file/directory rename or move.
-M.replace = function(from, to)
-  from, to = normalized(from), normalized(to)
-  local id = path_to_id[from]
-  if id == nil then return nil end
-
-  path_to_id[from] = nil
-  id_to_path[id] = to
-  path_to_id[to] = id
-  return id
-end
-
 -- Rebase a moved/renamed directory subtree. This is stricter than mini.files'
 -- path-index handling and keeps clipboard entries pointing at valid paths even
 -- when an ancestor directory is moved.
@@ -69,23 +57,6 @@ M.rebase = function(from, to)
     id_to_path[move.id] = move.new_path
     path_to_id[move.new_path] = move.id
   end
-end
-
-M.remove = function(path)
-  path = normalized(path)
-  local id = path_to_id[path]
-  if id == nil then return end
-  path_to_id[path] = nil
-  id_to_path[id] = nil
-end
-
--- Test/debug helpers.
-M.dump = function()
-  return { id_to_path = vim.deepcopy(id_to_path), path_to_id = vim.deepcopy(path_to_id) }
-end
-
-M.reset = function()
-  id_to_path, path_to_id, next_id = {}, {}, 0
 end
 
 return M

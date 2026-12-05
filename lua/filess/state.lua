@@ -39,11 +39,6 @@ M.explorer_by_win = function(win)
   return nil, nil
 end
 
-M.explorer_by_buf = function(buf)
-  local data = M.views[buf]
-  return data and data.explorer or nil
-end
-
 M.active = function()
   return M.get_explorer(vim.api.nvim_get_current_tabpage())
 end

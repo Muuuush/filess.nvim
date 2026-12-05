@@ -41,6 +41,7 @@ Setup ~
                                                                   *filess-commands*
 Commands ~
 :Filess [path]          Open the explorer. Defaults to the current directory.
+                        A file path opens its parent and selects the file.
 :FilessClose            Close the current explorer.
 :FilessToggle           Toggle the explorer.
 :FilessSync             Apply pending buffer edits.
@@ -99,10 +100,11 @@ Buffer editing ~
 Press `=` to apply. Delete actions ask for confirmation; other actions are
 applied directly with a notification. Existing targets are not overwritten.
 
-Each line contains only the file name. Per-line identity is stored in
-extmarks for diffing and cross-directory paste; nothing hidden is part of the
-editable text. Replacing the whole line keeps the entry identity (a rename);
-deleting the line deletes the entry.
+Directory views are editable `nofile` buffers. Each line contains only the
+file name. Per-line identity is stored in extmarks for diffing and
+cross-directory paste; nothing hidden is part of the editable text. Replacing
+the whole line keeps the entry identity (a rename); deleting the line deletes
+the entry.
 
 ==============================================================================
                                                              *filess-clipboard*
@@ -183,6 +185,7 @@ options.confirm_delete_only
                            true: confirm only when a delete is present.
                            false: confirm every synchronization.
 options.lsp_timeout        Timeout for LSP will* file operations.
+                           Set to 0 to disable LSP file-operation requests.
 options.mouse              Enable the mouse layer.
 options.incremental_clipboard
                            Start with incremental clipboard mode enabled.

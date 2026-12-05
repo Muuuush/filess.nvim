@@ -155,11 +155,4 @@ M.clear_line = function(buf, lnum)
   rebuild_rows(buf)
 end
 
-M.reset = function()
-  next_instance = 0
-  instance_path = {}
-  instance_rows = {}
-  attached = {}
-end
-
 return M
