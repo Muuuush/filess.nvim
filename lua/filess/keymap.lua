@@ -17,7 +17,6 @@ local actions = {
   { 'n', 'clear_clipboard', 'clear clipboard', function(ex) require('filess.clipboard').clear_all(ex) end },
   { 'n', 'cut', 'cut', function() require('filess.clipboard').cut() end },
   { 'n', 'copy', 'copy', function() require('filess.clipboard').copy() end },
-  { 'n', 'copy_path', 'copy path', function(ex) require('filess.clipboard').copy_path(ex) end },
   { 'n', 'paste', 'paste', function() require('filess.clipboard').paste() end },
   { 'n', 'clear_selection', 'clear selection', function(ex) require('filess.selection').clear(ex) end },
 }

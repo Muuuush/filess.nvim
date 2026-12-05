@@ -107,7 +107,6 @@ local menu_items = {
   { label = 'Open', action = 'open' },
   { label = 'Cut', action = 'cut' },
   { label = 'Copy', action = 'copy' },
-  { label = 'Copy Path', action = 'copy_path' },
   { label = 'Paste', action = 'paste' },
   { label = 'Rename', action = 'rename' },
   { label = 'Delete', action = 'delete' },
@@ -236,8 +235,6 @@ M.native_action = function(action)
     require('filess.clipboard').cut(explorer)
   elseif action == 'copy' then
     require('filess.clipboard').copy(explorer)
-  elseif action == 'copy_path' then
-    require('filess.clipboard').copy_path(explorer)
   end
 end
 

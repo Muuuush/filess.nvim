@@ -77,7 +77,6 @@ H       Go out and trim the right part of the branch
 R       Refresh from the filesystem
 dd      Cut current line(s) into the incremental clipboard
 yy      Copy current line(s) into the incremental clipboard
-yp      Copy the focused or selected existing file paths to the `+` register
 p       Paste all available clipboard entries into the focused directory
 +       Toggle incremental clipboard mode (accumulate or latest only)
 -       Clear the clipboard and close the panel
@@ -137,14 +136,16 @@ together with reusable copies.
 A cut that is never pasted becomes a deletion when `=` is used, matching
 mini.files' cut semantics. Source files stay on disk until synchronization.
 
-Copy file paths ~
-`yp` copies the focused entry's absolute path to the system clipboard. When
-the focused entry is selected, all selected paths are copied, one per line.
-The right-click menu also provides Copy Path. Only existing paths are copied;
-new entries must be synchronized first. This does not change the filess file
-clipboard or selection. A working clipboard provider for the `+` register is
-required. Use `"+p` to paste the text elsewhere (or `p` with
-`clipboard=unnamedplus`).
+System clipboard paths ~
+Cut and copy also write the operated entries' absolute paths to the `+`
+register, one per line. This includes `dd`, `yy`, visual `d`/`y`, and the
+right-click Cut/Copy actions. In incremental mode, the system clipboard holds
+the latest operation's paths while the filess clipboard accumulates entries.
+Clearing the filess clipboard does not clear the system clipboard. Only
+existing paths are exported; new entries must be synchronized first. A working
+Neovim clipboard provider is required. Use `"+p` to paste the text elsewhere
+(or `p` with `clipboard=unnamedplus`). The `+` register stores path text, not
+file operations.
 
 ==============================================================================
                                                                   *filess-mouse*
@@ -156,7 +157,7 @@ Mouse ~
 - Ctrl+click: toggle multiple selection
 - Shift+click: range selection
 - Right click: native Neovim `PopUp` menu. In filess buffers it temporarily
-  contains only filess actions (Open / Cut / Copy / Copy Path / Paste / Rename /
+  contains only filess actions (Open / Cut / Copy / Paste / Rename /
   Delete / New File / New Folder) with no plugin prefix. Default entries are
   restored after leaving. Flat items are used because console/TUI popup menus
   do not support submenus.

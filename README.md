@@ -72,7 +72,6 @@ require('filess').setup({
     refresh = 'R',
     cut = 'dd',
     copy = 'yy',
-    copy_path = 'yp',
     paste = 'p',
     toggle_clipboard = '+',
     clear_clipboard = '-',
@@ -174,16 +173,20 @@ Other behavior:
 become deletions, matching mini.files' cut semantics. Source files stay on disk
 until synchronization.
 
-## Copy file paths
+## System clipboard paths
 
-Press `yp` to copy the focused entry's absolute path to the system clipboard.
-If the focused entry is part of a multi-selection, it copies all selected
-paths, one per line. The right-click menu also offers **Copy Path**. Only paths
-that currently exist on disk are copied; new entries must be synchronized
-first. This operation does not change filess's file clipboard or selection.
-It requires a working Neovim clipboard provider for the `+` register. In other
-buffers, paste the path text with `"+p` (or plain `p` when using
-`clipboard=unnamedplus`).
+Cut and copy also write the operated entries' absolute paths to the `+`
+register, one path per line. This includes `dd`, `yy`, visual-mode `d`/`y`,
+and the right-click Cut/Copy actions. With incremental mode enabled, the
+system clipboard gets the latest operation's paths, while the filess clipboard
+continues accumulating file entries. Clearing filess's clipboard does not
+clear the system clipboard.
+
+Only paths that currently exist on disk are exported; new entries must be
+synchronized first. Export requires a working Neovim clipboard provider.
+In other buffers, paste the path text with `"+p` (or plain `p` when using
+`clipboard=unnamedplus`). The system clipboard stores path text, not file
+cut/copy operations.
 
 ## LSP file operations
 
@@ -214,7 +217,7 @@ branch. Directory previews and the clipboard panel use the same gutter icons.
 - Shift+click: range selection
 - Right click uses Neovim's native `PopUp` menu. In filess buffers it temporarily
   contains only filess actions, with no plugin prefix:
-  - `Open`, `Cut`, `Copy`, `Copy Path`, `Paste`, `Rename`, `Delete`, `New File`, `New Folder`
+  - `Open`, `Cut`, `Copy`, `Paste`, `Rename`, `Delete`, `New File`, `New Folder`
   - Default Neovim entries are restored when leaving a filess buffer
   - The menu is flat because console/TUI popup menus do not support submenus
 - Gutter clicks use the same actions as row clicks

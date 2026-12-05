@@ -102,6 +102,24 @@ local function notify_empty(what)
   util.notify('filess: nothing to ' .. what, vim.log.levels.WARN)
 end
 
+local function sync_system_clipboard(items)
+  if vim.fn.has('clipboard') == 0 then return end
+  local path_index = require('filess.path_index')
+  local paths, seen = {}, {}
+  for _, item in ipairs(items) do
+    local path = item.meta.path_id and path_index.get(item.meta.path_id)
+    if path ~= nil and util.exists(path) and not seen[path] then
+      table.insert(paths, path)
+      seen[path] = true
+    end
+  end
+  if #paths == 0 then return end
+  local ok, result = pcall(vim.fn.setreg, '+', table.concat(paths, '\n'), 'v')
+  if not ok or result ~= 0 then
+    util.notify('filess: could not copy paths to system clipboard', vim.log.levels.WARN)
+  end
+end
+
 M.cut = function(explorer)
   explorer = explorer or state.active()
   if explorer == nil then return end
@@ -111,6 +129,7 @@ M.cut = function(explorer)
   local items = selection.items(explorer)
   if #items == 0 then return notify_empty('cut') end
   local added = add_entries(explorer, items, 'cut')
+  sync_system_clipboard(items)
   selection.clear(explorer)
   local explorer_mod = require('filess.explorer')
   explorer_mod.update_window_titles(explorer)
@@ -129,40 +148,11 @@ M.copy = function(explorer)
   local items = selection.items(explorer)
   if #items == 0 then return notify_empty('copy') end
   local added = add_entries(explorer, items, 'copy')
+  sync_system_clipboard(items)
   selection.clear(explorer)
   M.auto_open_panel(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: copied %d item(s)', added))
-end
-
-M.copy_path = function(explorer)
-  explorer = explorer or state.active()
-  if explorer == nil then return false end
-  local selection = require('filess.selection')
-  local path_index = require('filess.path_index')
-  local paths, seen = {}, {}
-  for _, item in ipairs(selection.items(explorer)) do
-    local path = item.meta.path_id and path_index.get(item.meta.path_id)
-    if path ~= nil and util.exists(path) and not seen[path] then
-      table.insert(paths, path)
-      seen[path] = true
-    end
-  end
-  if #paths == 0 then
-    util.notify('filess: no existing path selected', vim.log.levels.WARN)
-    return false
-  end
-  if vim.fn.has('clipboard') == 0 then
-    util.notify('filess: no system clipboard provider available', vim.log.levels.WARN)
-    return false
-  end
-  local ok, result = pcall(vim.fn.setreg, '+', table.concat(paths, '\n'), 'v')
-  if not ok or result ~= 0 then
-    util.notify('filess: could not copy paths' .. (ok and '' or ': ' .. tostring(result)), vim.log.levels.ERROR)
-    return false
-  end
-  util.notify(string.format('filess: copied %d path(s) to system clipboard', #paths))
-  return true
 end
 
 local function visual_items(explorer)
@@ -196,6 +186,7 @@ M.cut_visual = function(explorer)
   pcall(vim.cmd, 'normal! \27')
   if #items == 0 then return notify_empty('cut') end
   local added = add_entries(explorer, items, 'cut')
+  sync_system_clipboard(items)
   M.auto_open_panel(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: cut %d item(s)', added))
@@ -209,6 +200,7 @@ M.copy_visual = function(explorer)
   pcall(vim.cmd, 'normal! \27')
   if #items == 0 then return notify_empty('copy') end
   local added = add_entries(explorer, items, 'copy')
+  sync_system_clipboard(items)
   M.auto_open_panel(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: copied %d item(s)', added))
