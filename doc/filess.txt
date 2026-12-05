@@ -1,0 +1,176 @@
+*filess.txt*  File explorer with buffer editing and incremental clipboard
+
+==============================================================================
+                                                            *filess* *filess.nvim*
+filess.nvim is a Miller-column file explorer. Directory buffers are editable:
+create, rename, delete, copy, and move entries with normal buffer edits.
+
+This is an independent plugin. It is not a fork of mini.files, but portions of
+its implementation were used as a reference and adapted (MIT).
+
+==============================================================================
+                                                                    *filess-setup*
+Setup ~
+>lua
+  require('filess').setup({
+    windows = {
+      preview = true,
+      width_focus = 50,
+      width_nofocus = 15,
+      width_preview = 25,
+      max_number = math.huge,
+      border = 'rounded',
+    },
+    options = {
+      permanent_delete = true,
+      confirm_delete_only = true,
+      lsp_timeout = 1000,
+      mouse = true,
+    },
+    content = {
+      filter = nil,
+      sort = nil,
+      icons = true,
+    },
+  })
+<
+
+==============================================================================
+                                                                  *filess-commands*
+Commands ~
+:Filess [path]          Open the explorer. Defaults to the current directory.
+:FilessClose            Close the current explorer.
+:FilessToggle           Toggle the explorer.
+:FilessSync             Apply pending buffer edits.
+:FilessClipboard        Toggle the incremental clipboard panel.
+
+==============================================================================
+                                                                  *filess-api*
+Lua API ~
+>lua
+  local filess = require('filess')
+  filess.open(path, opts)
+  filess.close()
+  filess.toggle()
+  filess.synchronize()
+  filess.clipboard()
+  filess.refresh()
+  filess.get_state()
+<
+
+==============================================================================
+                                                               *filess-mappings*
+Default mappings (buffer-local) ~
+q       Close the explorer
+l       Go in / open file
+L       Go in and close
+h       Go out
+H       Go out and trim the right part of the branch
+=       Synchronize
+R       Refresh from the filesystem
+dd      Cut current line(s) into the incremental clipboard
+yy      Copy current line(s) into the incremental clipboard
+p       Paste all available clipboard entries into the focused directory
+gC      Toggle the clipboard panel
+<Esc>   Clear multi-selection
+
+Visual mode:
+d       Cut selected lines
+y       Copy selected lines
+
+==============================================================================
+                                                               *filess-editing*
+Buffer editing ~
+- Add a line `name` to create a file.
+- Add a line `name/` to create a directory.
+- Add a line `dir/file` or `dir/nested/` to create nested entries.
+- Edit the filename to rename.
+- Remove the whole line to delete.
+- Copy a line and paste it into another directory to copy.
+- Cut a line and paste it into another directory to move.
+
+Press `=` to apply. Delete actions ask for confirmation; other actions are
+applied directly with a notification. Existing targets are not overwritten.
+
+The hidden `/id` prefix in each line is an implementation detail used for
+diffing and cross-directory paste. Do not edit it manually.
+
+==============================================================================
+                                                             *filess-clipboard*
+Incremental clipboard ~
+`dd` removes the line and adds it to the clipboard. It can be accumulated across
+directories before pasting. The clipboard panel (`gC`) lists pending cuts and
+reusable copies.
+
+- A pasted cut stays tracked until synchronization.
+- Removing a pending cut restores its source line and removes the pasted target.
+- Removing a copy forgets the clipboard entry; the source is untouched.
+- The clipboard is scoped to the current explorer session.
+
+A cut that is never pasted becomes a deletion when `=` is used, matching
+mini.files' cut semantics.
+
+==============================================================================
+                                                                  *filess-mouse*
+Mouse ~
+- Single click: select / focus
+- Double click directory: enter
+- Double click file: open
+- Click parent column: go back
+- Ctrl+click: toggle multiple selection
+- Shift+click: range selection
+- Right click: Open / Cut / Copy / Paste / Rename / Delete / New File / New Folder
+- Gutter click: same as row click
+
+Enable mouse in Neovim (`mouse=a` or at least `mouse=n`) for the mouse layer.
+
+==============================================================================
+                                                                  *filess-icons*
+Icons ~
+Icons are drawn as extmark signs in a one-cell gutter. The gutter is wrapped by
+a clickable `statuscolumn`:
+
+>vim
+  set statuscolumn=%@v:lua.FilessGutterClick@%s
+<
+
+Providers: mini.icons, then nvim-web-devicons, then built-in fallbacks.
+Set `content.icons = false` to disable icons.
+
+==============================================================================
+                                                                *filess-options*
+Options ~
+windows.preview            Show a read-only preview of the entry under cursor.
+windows.width_focus        Content width of the focused column.
+windows.width_nofocus      Content width of other columns.
+windows.width_preview      Content width of the preview window.
+windows.max_number         Maximum number of columns.
+windows.border             Floating window border style.
+
+options.permanent_delete   Delete permanently. When false, move to trash under
+                           stdpath('data')/filess/trash.
+options.confirm_delete_only
+                           true: confirm only when a delete is present.
+                           false: confirm every synchronization.
+options.lsp_timeout        Timeout for LSP will* file operations.
+options.mouse              Enable the mouse layer.
+
+content.filter             Predicate for shown entries.
+content.sort               Sort function for entries.
+content.icons              Whether to show gutter icons.
+
+==============================================================================
+                                                                 *filess-limits*
+Known limitations ~
+- Clipboard is session-scoped and not persisted.
+- No system clipboard integration.
+- No bookmarks, trim, reveal-cwd, help window, or default directory explorer.
+- No drag-and-drop yet.
+- Linux is the primary target.
+
+==============================================================================
+                                                                     *filess-license*
+MIT. Portions adapted from mini.files, Copyright (c) 2023 Evgeni Chasnovski,
+also MIT. See LICENSE and NOTICE.
+
+vim:tw=78:ts=8:noet:ft=help:norl:

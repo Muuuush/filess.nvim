@@ -1,0 +1,573 @@
+local state = require('filess.state')
+local util = require('filess.util')
+local view_mod = require('filess.view')
+
+local M = {}
+
+local ns_panel = vim.api.nvim_create_namespace('filess_clipboard')
+local ns_target = vim.api.nvim_create_namespace('filess_clipboard_target')
+
+local function ensure(explorer)
+  explorer.clipboard = explorer.clipboard or {}
+  explorer.clipboard.entries = explorer.clipboard.entries or {}
+  explorer.clipboard.panel = explorer.clipboard.panel or {}
+  return explorer.clipboard
+end
+
+local function refresh_decor(explorer)
+  local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
+  if not ok then return end
+  for _, view in pairs(explorer.views or {}) do statuscolumn.refresh(explorer, view) end
+end
+
+local function find_entry(explorer, path_id, op)
+  local clipboard = ensure(explorer)
+  for index, entry in ipairs(clipboard.entries) do
+    if entry.path_id == path_id and (op == nil or entry.op == op) then return entry, index end
+  end
+  return nil, nil
+end
+
+local function remove_at(explorer, index)
+  local clipboard = ensure(explorer)
+  table.remove(clipboard.entries, index)
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+end
+
+local function collect_lines_by_view(items)
+  local grouped = {}
+  for _, item in ipairs(items) do grouped[item.view] = grouped[item.view] or {}; table.insert(grouped[item.view], item.lnum) end
+  return grouped
+end
+
+local function add_cut_entries(explorer, items)
+  local clipboard = ensure(explorer)
+  local added = 0
+  for _, item in ipairs(items) do
+    local meta = item.meta
+    if meta ~= nil and meta.path_id ~= nil and not meta.is_blank then
+      local _, existing_index = find_entry(explorer, meta.path_id, 'copy')
+      if existing_index ~= nil then table.remove(clipboard.entries, existing_index) end
+      if find_entry(explorer, meta.path_id, 'cut') == nil then
+        table.insert(clipboard.entries, {
+          op = 'cut',
+          path_id = meta.path_id,
+          path = meta.path,
+          name = meta.name,
+          is_dir = meta.is_dir,
+          line = item.line,
+          source_buf = item.view.buf,
+          source_dir = item.view.path,
+          pasted = false,
+        })
+        added = added + 1
+      end
+    end
+  end
+
+  local grouped = collect_lines_by_view(items)
+  for view, lnums in pairs(grouped) do
+    if view ~= nil and view_mod.is_valid_buf(view.buf) then
+      view_mod.delete_lines(explorer, view, lnums)
+    end
+  end
+  return added
+end
+
+local function add_copy_entries(explorer, items)
+  local clipboard = ensure(explorer)
+  local added = 0
+  for _, item in ipairs(items) do
+    local meta = item.meta
+    if meta ~= nil and meta.path_id ~= nil and not meta.is_blank then
+      if find_entry(explorer, meta.path_id) == nil then
+        table.insert(clipboard.entries, {
+          op = 'copy',
+          path_id = meta.path_id,
+          path = meta.path,
+          name = meta.name,
+          is_dir = meta.is_dir,
+          line = item.line,
+          source_buf = item.view.buf,
+          source_dir = item.view.path,
+        })
+        added = added + 1
+      end
+    end
+  end
+  return added
+end
+
+local function notify_empty(what)
+  util.notify('filess: nothing to ' .. what, vim.log.levels.WARN)
+end
+
+M.cut = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return end
+  M.reconcile(explorer)
+  local ok, selection = pcall(require, 'filess.selection')
+  if not ok then return end
+  local items = selection.items(explorer)
+  if #items == 0 then return notify_empty('cut') end
+  local added = add_cut_entries(explorer, items)
+  selection.clear(explorer)
+  local explorer_mod = require('filess.explorer')
+  explorer_mod.update_window_titles(explorer)
+  explorer_mod.update_preview(explorer)
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+  util.notify(string.format('filess: cut %d item(s)', added))
+end
+
+M.copy = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return end
+  M.reconcile(explorer)
+  local ok, selection = pcall(require, 'filess.selection')
+  if not ok then return end
+  local items = selection.items(explorer)
+  if #items == 0 then return notify_empty('copy') end
+  local added = add_copy_entries(explorer, items)
+  selection.clear(explorer)
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+  util.notify(string.format('filess: copied %d item(s)', added))
+end
+
+local function visual_items(explorer)
+  local view = require('filess.explorer').current_view(explorer)
+  if view == nil then return {}, nil end
+  local ok_view = pcall(vim.api.nvim_win_get_cursor, 0)
+  local from_lnum, to_lnum
+  local mode = vim.fn.mode()
+  if mode ~= nil and mode:sub(1, 1) ~= '' and mode:find('[vV\22]') then
+    -- The mapping runs while Visual mode is still active; marks are only
+    -- finalized after leaving it.
+    from_lnum, to_lnum = vim.fn.line('v'), vim.fn.line('.')
+  else
+    from_lnum, to_lnum = vim.fn.line("'<"), vim.fn.line("'>")
+  end
+  if not ok_view or from_lnum <= 0 or to_lnum <= 0 then
+    local cursor = vim.api.nvim_win_get_cursor(0)
+    from_lnum, to_lnum = cursor[1], cursor[1]
+  end
+  view_mod.refresh_meta(explorer, view)
+  local ok, selection = pcall(require, 'filess.selection')
+  if not ok then return {}, view end
+  return selection.visual_items(explorer, view, from_lnum, to_lnum), view
+end
+
+M.cut_visual = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return end
+  M.reconcile(explorer)
+  local items = visual_items(explorer)
+  pcall(vim.cmd, 'normal! \27')
+  if #items == 0 then return notify_empty('cut') end
+  local added = add_cut_entries(explorer, items)
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+  util.notify(string.format('filess: cut %d item(s)', added))
+end
+
+M.copy_visual = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return end
+  M.reconcile(explorer)
+  local items = visual_items(explorer)
+  pcall(vim.cmd, 'normal! \27')
+  if #items == 0 then return notify_empty('copy') end
+  local added = add_copy_entries(explorer, items)
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+  util.notify(string.format('filess: copied %d item(s)', added))
+end
+
+local function target_view(explorer)
+  local view = require('filess.explorer').current_view(explorer)
+  if view == nil or not view_mod.is_valid_buf(view.buf) then return nil end
+  return view
+end
+
+M.paste = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return end
+  M.reconcile(explorer)
+  local clipboard = ensure(explorer)
+  local view = target_view(explorer)
+  if view == nil then return end
+
+  local lines, inserted_cuts, returned_cuts = {}, {}, {}
+  for _, entry in ipairs(clipboard.entries) do
+    if entry.op == 'copy' then
+      table.insert(lines, entry.line)
+      table.insert(inserted_cuts, false)
+    elseif entry.op == 'cut' and not entry.pasted then
+      table.insert(lines, entry.line)
+      if view.path == entry.source_dir then
+        -- Pasting back into the source directory is just restoring the line
+        -- (possibly for a rename). It is no longer a pending cut.
+        table.insert(inserted_cuts, false)
+        table.insert(returned_cuts, entry)
+      else
+        entry.pasted = true
+        entry.target_buf = view.buf
+        entry.target_dir = view.path
+        table.insert(inserted_cuts, entry)
+      end
+    end
+  end
+
+  if #lines == 0 then return notify_empty('paste') end
+
+  local win = explorer.win_by_depth[explorer.depth_focus]
+  if win == nil or not vim.api.nvim_win_is_valid(win) then win = vim.api.nvim_get_current_win() end
+  local buffer_lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
+  local cursor = vim.api.nvim_win_get_cursor(win)
+  local first_line
+  if #buffer_lines == 1 and buffer_lines[1] == '' then
+    -- Empty directories still have one placeholder line; do not leave it
+    -- above pasted entries.
+    vim.api.nvim_buf_set_lines(view.buf, 0, 1, false, lines)
+    vim.api.nvim_win_set_cursor(win, { #lines, 0 })
+    first_line = 1
+  else
+    vim.api.nvim_buf_set_lines(view.buf, cursor[1], cursor[1], false, lines)
+    vim.api.nvim_win_set_cursor(win, { cursor[1] + #lines, 0 })
+    first_line = cursor[1] + 1
+  end
+
+  -- Track the exact pasted line for each cut entry. This is important when
+  -- several clipboard entries share a path id (for example a copy plus a cut).
+  for index, entry in ipairs(inserted_cuts) do
+    if entry then
+      local mark = vim.api.nvim_buf_set_extmark(view.buf, ns_target, first_line + index - 2, 0, {
+        right_gravity = true,
+        undo_restore = true,
+      })
+      entry.target_mark = mark
+    end
+  end
+
+  if #returned_cuts > 0 then
+    local removed = {}
+    for _, entry in ipairs(returned_cuts) do removed[entry] = true end
+    local kept = {}
+    for _, entry in ipairs(clipboard.entries) do
+      if not removed[entry] then table.insert(kept, entry) end
+    end
+    clipboard.entries = kept
+  end
+
+  view.edited = true
+  view_mod.refresh_meta(explorer, view)
+  view_mod.decorate(explorer, view)
+  require('filess.explorer').update_window_titles(explorer)
+  require('filess.explorer').update_preview(explorer)
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+  util.notify(string.format('filess: pasted %d line(s)', #lines))
+end
+
+local function view_for_entry(explorer, entry)
+  local data = entry.source_buf and state.view(entry.source_buf) or nil
+  if data ~= nil and data.view ~= nil and view_mod.is_valid_buf(data.view.buf) then return data.view end
+  return explorer.views[entry.source_dir]
+end
+
+local function target_mark_row(entry)
+  if entry.target_mark == nil or entry.target_buf == nil or not vim.api.nvim_buf_is_valid(entry.target_buf) then return nil end
+  local ok, pos = pcall(vim.api.nvim_buf_get_extmark_by_id, entry.target_buf, ns_target, entry.target_mark, {})
+  if not ok or pos == nil or pos[1] == nil then return nil end
+  return pos[1] + 1
+end
+
+local function remove_target_line(explorer, entry)
+  if not entry.pasted or entry.target_buf == nil or not vim.api.nvim_buf_is_valid(entry.target_buf) then return end
+  local data = state.view(entry.target_buf)
+  if data == nil or data.view == nil then return end
+  local target = data.view
+
+  if entry.target_mark ~= nil then
+    local marked = target_mark_row(entry)
+    if marked ~= nil and marked <= vim.api.nvim_buf_line_count(entry.target_buf) then
+      view_mod.delete_lines(explorer, target, { marked })
+    end
+    pcall(vim.api.nvim_buf_del_extmark, entry.target_buf, ns_target, entry.target_mark)
+    return
+  end
+
+  view_mod.refresh_meta(explorer, target)
+  local matches = {}
+  for lnum, meta in ipairs(target.meta) do
+    if meta.path_id == entry.path_id then table.insert(matches, lnum) end
+  end
+  -- Fallback for entries pasted before target marks existed. Remove the last
+  -- matching line, which is the most recently pasted one.
+  if #matches > 0 then view_mod.delete_lines(explorer, target, { matches[#matches] }) end
+end
+
+local function restore_source(explorer, entry)
+  local source = view_for_entry(explorer, entry)
+  if source == nil or not view_mod.is_valid_buf(source.buf) then return false end
+  view_mod.refresh_meta(explorer, source)
+  if view_mod.find_line_by_path_id(source, entry.path_id) ~= nil then return true end
+  view_mod.insert_line(explorer, source, entry.line, entry.is_dir)
+  return true
+end
+
+local function remove_entry_impl(explorer, index)
+  local clipboard = ensure(explorer)
+  local entry = clipboard.entries[index]
+  if entry == nil then return false end
+
+  if entry.op == 'cut' then
+    if not restore_source(explorer, entry) then
+      util.notify('filess: cannot restore source line for ' .. tostring(entry.path), vim.log.levels.ERROR)
+      return false
+    end
+    remove_target_line(explorer, entry)
+  end
+  table.remove(clipboard.entries, index)
+  return true
+end
+
+M.reconcile = function(explorer)
+  if explorer == nil then return end
+  local clipboard = ensure(explorer)
+  local path_index = require('filess.path_index')
+  local changed = false
+  for index = #clipboard.entries, 1, -1 do
+    local entry = clipboard.entries[index]
+    local current_path = path_index.get(entry.path_id)
+    if current_path ~= nil and current_path ~= entry.path then
+      entry.path = current_path
+      entry.source_dir = util.parent(current_path)
+      changed = true
+    end
+    if entry.op == 'cut' then
+      local source = view_for_entry(explorer, entry)
+      if source ~= nil and view_mod.is_valid_buf(source.buf) then
+        view_mod.refresh_meta(explorer, source)
+        if view_mod.find_line_by_path_id(source, entry.path_id) ~= nil then
+          -- The source line came back (usually via `u`): cancel the cut.
+          remove_target_line(explorer, entry)
+          table.remove(clipboard.entries, index)
+          changed = true
+        elseif entry.pasted then
+          -- The destination line disappeared (usually via `u` in the target
+          -- buffer): the cut becomes available for another paste.
+          local target = entry.target_buf and state.view(entry.target_buf)
+          local target_ok = target ~= nil and target.view ~= nil and view_mod.is_valid_buf(target.view.buf)
+          local exists
+          if target_ok then
+            if entry.target_mark ~= nil then
+              exists = target_mark_row(entry) ~= nil
+            else
+              view_mod.refresh_meta(explorer, target.view)
+              exists = view_mod.find_line_by_path_id(target.view, entry.path_id) ~= nil
+            end
+          end
+          if not exists then
+            entry.pasted, entry.target_buf, entry.target_dir, entry.target_mark = false, nil, nil, nil
+            changed = true
+          end
+        end
+      end
+    end
+  end
+  if changed then
+    M.refresh_panel(explorer)
+    refresh_decor(explorer)
+  end
+end
+
+M.clear_cut = function(explorer)
+  if explorer == nil then return end
+  local clipboard = ensure(explorer)
+  for index = #clipboard.entries, 1, -1 do
+    if clipboard.entries[index].op == 'cut' then table.remove(clipboard.entries, index) end
+  end
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+end
+
+M.remove_entry = function(explorer, index)
+  explorer = explorer or state.active()
+  if explorer == nil then return false end
+  local ok = remove_entry_impl(explorer, index)
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+  return ok
+end
+
+M.clear = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return end
+  local clipboard = ensure(explorer)
+  if #clipboard.entries == 0 then return end
+  local choice = util.confirm('Clear filess clipboard?', '&Yes\n&No', 2)
+  if choice ~= 1 then return end
+  for index = #clipboard.entries, 1, -1 do remove_entry_impl(explorer, index) end
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+end
+
+M.get_entries = function(explorer)
+  if explorer == nil then return {} end
+  return ensure(explorer).entries
+end
+
+M.close_all = function(explorer)
+  if explorer == nil then return end
+  M.close_panel(explorer)
+  if explorer.clipboard ~= nil then explorer.clipboard.entries = {} end
+end
+
+-- Clipboard panel -----------------------------------------------------------
+
+local function panel_lines(explorer)
+  local clipboard = ensure(explorer)
+  local lines = {}
+  if #clipboard.entries == 0 then return { '(clipboard empty)' } end
+  for _, entry in ipairs(clipboard.entries) do
+    local label
+    if entry.op == 'cut' then
+      label = entry.pasted and '[cut→]' or '[cut ]'
+    else
+      label = '[copy]'
+    end
+    local path = entry.pasted and entry.target_dir or entry.path
+    table.insert(lines, string.format('%s %s', label, path or '?'))
+  end
+  return lines
+end
+
+local function panel_statusline(explorer)
+  local clipboard = ensure(explorer)
+  return string.format(' Clipboard (%d) ', #clipboard.entries)
+end
+
+M.refresh_panel = function(explorer)
+  if explorer == nil then return end
+  local clipboard = ensure(explorer)
+  local panel = clipboard.panel or {}
+  if panel.buf == nil or not vim.api.nvim_buf_is_valid(panel.buf) then return end
+  vim.bo[panel.buf].modifiable = true
+  local lines = panel_lines(explorer)
+  vim.api.nvim_buf_set_lines(panel.buf, 0, -1, false, lines)
+  vim.bo[panel.buf].modifiable = false
+  vim.api.nvim_buf_clear_namespace(panel.buf, ns_panel, 0, -1)
+  for index, entry in ipairs(clipboard.entries) do
+    local hl = entry.op == 'cut' and 'FilessClipboardCut' or 'FilessClipboardCopy'
+    pcall(vim.api.nvim_buf_set_extmark, panel.buf, ns_panel, index - 1, 0, {
+      line_hl_group = hl,
+      priority = 10,
+    })
+  end
+  if panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win) then
+    local config = vim.api.nvim_win_get_config(panel.win)
+    config.title = { { panel_statusline(explorer), 'FilessTitle' } }
+    pcall(vim.api.nvim_win_set_config, panel.win, config)
+  end
+end
+
+local function close_panel_impl(explorer)
+  local clipboard = ensure(explorer)
+  local panel = clipboard.panel
+  if panel == nil then return end
+  if panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win) then pcall(vim.api.nvim_win_close, panel.win, true) end
+  if panel.buf ~= nil and vim.api.nvim_buf_is_valid(panel.buf) then pcall(vim.api.nvim_buf_delete, panel.buf, { force = true }) end
+  if panel.prev_win ~= nil and vim.api.nvim_win_is_valid(panel.prev_win) then
+    pcall(vim.api.nvim_set_current_win, panel.prev_win)
+  end
+  clipboard.panel = {}
+end
+
+M.close_panel = function(explorer)
+  if explorer == nil then return end
+  close_panel_impl(explorer)
+end
+
+local function panel_remove(explorer)
+  local clipboard = ensure(explorer)
+  local panel = clipboard.panel
+  if panel.buf == nil or not vim.api.nvim_buf_is_valid(panel.buf) then return end
+  if panel.win == nil or not vim.api.nvim_win_is_valid(panel.win) then return end
+  local lnum = vim.api.nvim_win_get_cursor(panel.win)[1]
+  remove_entry_impl(explorer, lnum)
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+end
+
+local function panel_clear(explorer)
+  local clipboard = ensure(explorer)
+  if #clipboard.entries == 0 then return end
+  local choice = util.confirm('Clear filess clipboard?', '&Yes\n&No', 2)
+  if choice ~= 1 then return end
+  for index = #clipboard.entries, 1, -1 do remove_entry_impl(explorer, index) end
+  M.refresh_panel(explorer)
+  refresh_decor(explorer)
+end
+
+M.toggle_panel = function(explorer)
+  explorer = explorer or state.active()
+  if explorer == nil then return end
+  local clipboard = ensure(explorer)
+  local panel = clipboard.panel
+  if panel.win ~= nil and vim.api.nvim_win_is_valid(panel.win) then
+    close_panel_impl(explorer)
+    return
+  end
+
+  local lines = panel_lines(explorer)
+  local max_width = 20
+  for _, line in ipairs(lines) do max_width = math.max(max_width, vim.fn.strdisplaywidth(line)) end
+  local width = math.min(70, max_width + 2)
+  local height = math.min(12, math.max(1, #lines))
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_name(buf, string.format('filess-clipboard://%d', buf))
+  vim.bo[buf].buftype = 'nofile'
+  vim.bo[buf].bufhidden = 'wipe'
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].buflisted = false
+  vim.bo[buf].modifiable = true
+  vim.bo[buf].filetype = 'filess-clipboard'
+  local prev_win = vim.api.nvim_get_current_win()
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = 'editor',
+    row = math.max(0, vim.o.lines - height - 4),
+    col = math.max(0, vim.o.columns - width - 2),
+    width = width,
+    height = height,
+    style = 'minimal',
+    border = 'rounded',
+    title = { { panel_statusline(explorer), 'FilessTitle' } },
+    title_pos = 'center',
+    zindex = 100,
+  })
+  vim.wo[win].wrap = false
+  vim.wo[win].signcolumn = 'no'
+  vim.wo[win].statuscolumn = ''
+  vim.wo[win].number = false
+  vim.wo[win].relativenumber = false
+  vim.wo[win].cursorline = true
+  vim.wo[win].winhighlight = 'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle'
+
+  clipboard.panel = { win = win, buf = buf, prev_win = prev_win }
+
+  local function map(lhs, fn, desc)
+    vim.keymap.set('n', lhs, function() fn() end, { buffer = buf, silent = true, nowait = true, desc = desc })
+  end
+  map('q', function() close_panel_impl(explorer) end, 'filess: close clipboard')
+  map('gC', function() close_panel_impl(explorer) end, 'filess: close clipboard')
+  map('d', function() panel_remove(explorer) end, 'filess: remove clipboard entry')
+  map('D', function() panel_clear(explorer) end, 'filess: clear clipboard')
+  map('<Esc>', function() close_panel_impl(explorer) end, 'filess: close clipboard')
+
+  M.refresh_panel(explorer)
+end
+
+return M

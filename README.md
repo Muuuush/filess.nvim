@@ -1,0 +1,193 @@
+# filess.nvim
+
+A Neovim file explorer with a mini.files-style column view, buffer editing for
+file operations, gutter icons, mouse support, and an incremental cut/copy
+clipboard.
+
+This is an independent plugin. It is not a fork of mini.files, but part of its
+implementation was used as a reference and adapted (MIT, see `NOTICE`).
+
+## Status
+
+Early implementation with headless integration tests. The core navigation,
+buffer-editing synchronization, icons, preview, clipboard, and mouse flows are
+working.
+
+## Requirements
+
+- Neovim 0.10+ (uses `statuscolumn` and extmark signs)
+- Neovim 0.11+ for LSP file-operation notifications
+- Optional: `mini.icons` or `nvim-web-devicons` for file-type icons
+- A Nerd Font is recommended
+- `mouse=a` (or at least normal-mode mouse) for the mouse layer
+
+## Install
+
+With `lazy.nvim`:
+
+```lua
+{
+  'you/filess.nvim',
+  config = function()
+    require('filess').setup()
+  end,
+}
+```
+
+## Setup
+
+```lua
+require('filess').setup({
+  windows = {
+    preview = true,
+    width_focus = 50,
+    width_nofocus = 15,
+    width_preview = 25,
+    max_number = math.huge,
+    border = 'rounded',
+  },
+  options = {
+    permanent_delete = true,
+    confirm_delete_only = true,
+    lsp_timeout = 1000,
+    mouse = true,
+  },
+  content = {
+    filter = nil,
+    sort = nil,
+    icons = true,
+  },
+  mappings = {
+    close = 'q',
+    go_in = 'l',
+    go_in_plus = 'L',
+    go_out = 'h',
+    go_out_plus = 'H',
+    sync = '=',
+    refresh = 'R',
+    cut = 'dd',
+    copy = 'yy',
+    paste = 'p',
+    toggle_clipboard = 'gC',
+    clear_selection = '<Esc>',
+  },
+})
+```
+
+## Usage
+
+```vim
+:Filess
+:Filess /path/to/directory
+:FilessClose
+:FilessToggle
+:FilessSync
+:FilessClipboard
+```
+
+Lua API:
+
+```lua
+require('filess').open(path, opts)
+require('filess').close()
+require('filess').toggle()
+require('filess').synchronize()
+require('filess').clipboard()
+require('filess').refresh()
+```
+
+## Buffer editing
+
+Each directory is a normal editable buffer. Lines are filenames; the hidden
+`/id` prefix is an implementation detail.
+
+- Create a file: add a line like `name.txt`
+- Create a directory: add a line like `name/`
+- Create nested entries: `dir/file.txt` or `dir/nested/`
+- Rename: edit the filename
+- Delete: remove the whole line
+- Copy: copy a line and paste it into another directory
+- Move: cut a line and paste it into another directory
+
+Press `=` to synchronize. File-system actions are computed from the diff
+between the edited buffers and the directory's last known contents.
+
+Confirmation behavior:
+
+- Only deletions ask for confirmation by default
+- Set `confirm_delete_only = false` to ask for every synchronization
+- Other actions apply immediately and show a notification summary
+- Existing targets are never overwritten
+- Deletions are permanent by default; set `permanent_delete = false` to move
+  them into `stdpath('data')/filess/trash`
+
+## Incremental clipboard
+
+`dd` removes the current line and adds it to the incremental clipboard. You can
+navigate to other directories and cut more entries; `p` pastes all available
+entries into the focused directory.
+
+- Cut entries remain tracked in the clipboard panel until synchronization
+- Removing a pending cut restores its source line and removes any pasted target
+- Copy entries remain reusable until manually removed
+- The clipboard is scoped to the current explorer session
+- `gC` toggles the clipboard panel
+- In the panel: `d` removes an entry, `D` clears everything, `q` closes
+
+`=` after pasting cut entries produces moves. Cut entries that are never pasted
+become deletions, matching mini.files' cut semantics.
+
+## Icons and status column
+
+Icons are drawn in a one-cell gutter using extmark signs, not as buffer text.
+The gutter is wrapped in a clickable `statuscolumn`:
+
+```vim
+set statuscolumn=%@v:lua.FilessGutterClick@%s
+```
+
+File-type icons come from `mini.icons`, then `nvim-web-devicons`, then a
+built-in fallback. Directories use open/closed folder icons based on the current
+branch.
+
+## Mouse
+
+- Single click: select/focus entry
+- Double click directory: enter the next column
+- Double click file: open it in the target window
+- Click a parent column: go back to that column
+- Ctrl+click: toggle multi-selection
+- Shift+click: range selection
+- Right click: context menu
+  - Open / Cut / Copy / Paste / Rename / Delete / New File / New Folder
+- Gutter clicks use the same actions as row clicks
+
+Drag and drop is intentionally deferred.
+
+## Known limitations
+
+- Clipboard state is intentionally session-scoped; it is not persisted across
+  explorer sessions or Neovim restarts.
+- There is no system clipboard integration for file entries.
+- No bookmarks, trim left/right, reveal-cwd, help window, or default directory
+  explorer yet.
+- LSP `willCreateFiles` / `willDeleteFiles` / `willRenameFiles` and their
+  `did*` counterparts are implemented for clients advertising file-operation
+  capabilities.
+- Linux is the primary target. Windows/macOS path edge cases are not yet
+  hardened.
+- The clipboard operations are linear: if many entries share a basename,
+  conflicts are reported by the sync pass and must be resolved in the buffer.
+
+## Tests
+
+```sh
+./tests/run.sh
+```
+
+The test suite uses headless Neovim, temporary directories, mocked
+`getmousepos()`, and asserts both buffer and filesystem state.
+
+## License
+
+MIT. See `LICENSE` and `NOTICE` for attribution to mini.files.
