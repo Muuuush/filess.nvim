@@ -17,6 +17,7 @@ working.
 
 - Neovim 0.10+ (uses `statuscolumn` and extmark signs)
 - Neovim 0.11+ for LSP file-operation notifications
+- Neovim 0.12+ for the built-in `vim.pack` package manager
 - Optional: `mini.icons` or `nvim-web-devicons` for file-type icons
 - A Nerd Font is recommended
 - `mouse=a` (or at least normal-mode mouse) for the mouse layer
@@ -34,32 +35,32 @@ With `lazy.nvim`:
 }
 ```
 
-With Neovim's native package manager (Neovim 0.10+):
-
-```sh
-mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/plugins/start"
-git clone https://github.com/Muuuush/filess.nvim.git \
-  "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/plugins/start/filess.nvim"
-```
-
-Then add the setup call to `init.lua`:
+With Neovim 0.12's built-in package manager (`vim.pack`):
 
 ```lua
+vim.pack.add({
+  'https://github.com/Muuuush/filess.nvim',
+})
 require('filess').setup()
 ```
 
-To keep the plugin lazy-loaded, clone it under `pack/plugins/opt` instead and
-load it with `:packadd filess.nvim` (or `vim.cmd.packadd('filess.nvim')`)
-before calling `setup()`:
+`vim.pack.add()` installs the plugin into `site/pack/core/opt/filess.nvim` on
+the first launch and makes its Lua modules available immediately. Restart
+Neovim after the initial install with `:restart`.
 
-```sh
-mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/plugins/opt"
-git clone https://github.com/Muuuush/filess.nvim.git \
-  "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/pack/plugins/opt/filess.nvim"
+Update the plugin later with:
+
+```vim
+:lua vim.pack.update()
 ```
 
-On Windows, use `%LOCALAPPDATA%\nvim-data\site\pack\plugins\start` (or `opt`)
-as the target directory.
+Review the update in the confirmation buffer, then `:write` to apply or
+`:quit` to discard. `vim.pack` tracks revisions in `nvim-pack-lock.json` under
+your Neovim config directory; put that file under version control if you sync
+your config between machines.
+
+`vim.pack` is experimental and requires Neovim 0.12+. The plugin itself
+requires Neovim 0.10+.
 
 ## Setup
 
