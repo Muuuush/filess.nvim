@@ -130,38 +130,6 @@ do
   check(config.defaults.mappings.reset == '<BS>', 'reset defaults to Backspace')
 end
 
--- Adaptive pending colors ---------------------------------------------------
-section('adaptive pending colors')
-do
-  local colors = require('filess.colors')
-  local function hl(name) return vim.api.nvim_get_hl(0, { name = name, link = false }) end
-  local normal = hl('Normal')
-  local copy_source = hl('FilessPendingCopySource')
-  local move_source = hl('FilessPendingMoveSource')
-  local target = hl('FilessPendingTarget')
-  local status_copy = hl('FilessStatusCopy')
-  local status_move = hl('FilessStatusMove')
-
-  check(copy_source.bg ~= nil and copy_source.bg ~= normal.bg,
-    'copy source has a tinted background')
-  check(move_source.bg == copy_source.bg, 'copy and move sources share the blue background')
-  check(copy_source.fg ~= move_source.fg, 'move source uses a different text color')
-  check(target.bg ~= nil and target.bg ~= copy_source.bg,
-    'copy/move target has a separate green background')
-  check(target.fg ~= nil and status_copy.fg ~= nil and status_move.fg ~= nil,
-    'pending target and change colors are defined')
-  check(status_copy.bg == nil and status_move.bg == nil,
-    'status change colors only set the foreground')
-
-  local original = vim.api.nvim_get_hl(0, { name = 'DiffAdd', link = false })
-  vim.api.nvim_set_hl(0, 'DiffAdd', vim.tbl_extend('force', original, { bg = 0x123456 }))
-  vim.cmd('doautocmd ColorScheme')
-  local target_after = hl('FilessPendingTarget')
-  check(target_after.bg ~= target.bg, 'target color follows DiffAdd color-scheme changes')
-  vim.api.nvim_set_hl(0, 'DiffAdd', original)
-  colors.apply()
-end
-
 -- Path helpers ---------------------------------------------------------------
 section('path helpers')
 do
@@ -944,15 +912,15 @@ do
     'explorer rename target uses the rename highlight')
   check(line_hl(view, line_of(view, 'del.txt')) == 'FilessStatusDelete',
     'explorer delete source uses the delete highlight')
-  check(line_hl(view, line_of(view, 'copy.txt')) == 'FilessPendingCopySource',
+  check(line_hl(view, line_of(view, 'copy.txt')) == 'FilessPendingSource',
     'explorer copy source uses the faint source highlight')
-  check(line_hl(view, line_of(view, 'move.txt')) == 'FilessPendingMoveSource',
+  check(line_hl(view, line_of(view, 'move.txt')) == 'FilessPendingSource',
     'explorer move source uses the faint source highlight')
   check(line_hl(view, line_of(view, 'new.txt')) == 'FilessStatusCreate',
     'explorer create target uses the create highlight')
-  check(line_hl(dst, line_of(dst, 'copy.txt')) == 'FilessPendingTarget',
+  check(line_hl(dst, line_of(dst, 'copy.txt')) == 'FilessStatusCopy',
     'explorer copy target uses the copy highlight')
-  check(line_hl(dst, line_of(dst, 'move.txt')) == 'FilessPendingTarget',
+  check(line_hl(dst, line_of(dst, 'move.txt')) == 'FilessStatusMove',
     'explorer move target uses the move highlight')
   close(ex)
 end
@@ -1522,7 +1490,7 @@ do
   check(vim.tbl_contains(preview_lines, 'b.txt'), 'preview shows the pending pasted target')
   cut_hl = 0
   for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(ex.preview.buf, -1, 0, -1, { details = true })) do
-    if mark[4].line_hl_group == 'FilessPendingTarget' then cut_hl = cut_hl + 1 end
+    if mark[4].line_hl_group == 'FilessStatusMove' then cut_hl = cut_hl + 1 end
   end
   check(cut_hl == 1, 'preview highlights the pending target')
   close(ex)

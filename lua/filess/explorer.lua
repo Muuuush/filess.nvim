@@ -167,7 +167,7 @@ local function preview_line_hl(pending, clipboard_ids, path, name, path_id)
   local full = util.norm(util.join(path, name))
   local hl = pending.target[full] or pending.source[full]
   if hl == nil and path_id ~= nil and clipboard_ids[path_id] then
-    hl = 'FilessPendingCopySource'
+    hl = 'FilessPendingSource'
   end
   return hl
 end

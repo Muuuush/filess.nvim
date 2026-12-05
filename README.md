@@ -155,13 +155,9 @@ prefixes `NEW`, `RE`, `CP`, `MV`, and `DEL`.
 - In the window: `d` removes the clipboard entry or reverts the pending change
   under the cursor, `D` clears with confirmation, `q` or `<Esc>` closes it.
 - Pending changes with two paths use two lines.
-- In the explorer, copy/move targets use a pale green background with blue
-  text. Copy sources use a pale blue background with normal text; move sources
-  use the same background with yellow text. A cut which will be deleted uses
-  the delete highlight.
-- These colors are derived from the active color scheme (`Del`/`New` colors,
-  `Directory`, `DiagnosticWarn`, and `Normal`) and are rebuilt after
-  `ColorScheme`.
+- In the explorer, copy/move targets use their operation color. Copy/move
+  sources use a faint source highlight; a cut which will be deleted uses the
+  delete color.
 - Paths are relative to the project root (Git root, otherwise the working
   directory); paths outside stay absolute. Long paths are left-truncated with
   `…`, unless `wrap` is enabled in the status window.
