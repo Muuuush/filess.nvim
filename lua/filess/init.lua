@@ -20,6 +20,7 @@ local highlights = {
   FilessNewIcon = { link = 'Comment' },
   FilessClipboardCut = { link = 'DiffDelete' },
   FilessClipboardCopy = { link = 'DiffAdd' },
+  FilessStatusHeader = { link = 'Title' },
 }
 
 local function define_highlights()

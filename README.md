@@ -148,7 +148,8 @@ reverts the pending change under the cursor. Clearing clipboard or pending
 entries does not close the hover; an empty status can still be opened. `:FilessStatus`/`filess.status()` show the same hover.
 
 Pending changes use the short prefixes `N` (new), `R` (rename), `C` (copy),
-`M` (move), and `D` (delete). Two-path actions use a second line.
+`M` (move), and `D` (delete). Two-path actions use a second line. Both section
+titles use `FilessStatusHeader`, linked to `Title`.
 
 - Clipboard entries are shown without `cut`/`copy` text prefixes. Their
   highlight identifies them; pending actions have no status highlight.

@@ -80,14 +80,14 @@ local function build_content(explorer, entries, actions)
   end
 
   local mode = explorer.clipboard.incremental and 'inc' or 'single'
-  add(string.format('Clipboard (%d) [%s]', #entries, mode), false)
+  add(string.format('Clipboard (%d) [%s]', #entries, mode), 'FilessStatusHeader')
   for index, entry in ipairs(entries) do
     local shown = entry.path and util.relative_path(entry.path, root) or '?'
     local row = add(shown, entry.op == 'cut' and 'FilessClipboardCut' or 'FilessClipboardCopy')
     entry_rows[row] = index
   end
 
-  add(string.format('Pending changes (%d)', #actions), false)
+  add(string.format('Pending changes (%d)', #actions), 'FilessStatusHeader')
   for index, action in ipairs(actions) do
     local texts = action_lines(action, root)
     for line_index, text in ipairs(texts) do

@@ -130,9 +130,10 @@ entries does not close the hover; an empty status can still be opened.
 `:FilessStatus` and `filess.status()` show the same hover.
 
 Pending changes use the short prefixes `N` (new), `R` (rename), `C` (copy),
-`M` (move), and `D` (delete). Two-path actions use a second line. Clipboard
-entries have no cut/copy text prefix; their highlight is the indicator.
-Pending actions have no status highlight. Both sections show entry icons.
+`M` (move), and `D` (delete). Two-path actions use a second line. Both section
+titles use `FilessStatusHeader`, linked to `Title`. Clipboard entries have no
+cut/copy text prefix; their highlight is the indicator. Pending actions have
+no status highlight. Both sections show entry icons.
 
 - `+` toggles incremental mode. It starts disabled. Enabled: cut/copy entries
   accumulate across directories. Disabled: each cut/copy operation replaces

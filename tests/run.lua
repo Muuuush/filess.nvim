@@ -875,11 +875,13 @@ do
   for _, mark in ipairs(marks) do
     hl_by_line[mark[2] + 1] = mark[4] and mark[4].line_hl_group
   end
-  local header_row
+  local clipboard_row, pending_row
   for index, line in ipairs(lines) do
-    if line:find('Pending changes', 1, true) ~= nil then header_row = index end
+    if line:find('Clipboard', 1, true) ~= nil then clipboard_row = index end
+    if line:find('Pending changes', 1, true) ~= nil then pending_row = index end
   end
-  check(hl_by_line[header_row] == nil, 'pending header has no status highlight')
+  check(hl_by_line[clipboard_row] == 'FilessStatusHeader', 'clipboard header uses the header highlight')
+  check(hl_by_line[pending_row] == 'FilessStatusHeader', 'pending header uses the header highlight')
   check(hl_by_line[#lines] == nil, 'pending action has no status highlight')
 
   select_name(ex, 'a.txt')
