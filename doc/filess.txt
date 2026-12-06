@@ -45,8 +45,8 @@ Commands ~
 :FilessClose            Close the current explorer.
 :FilessToggle           Toggle the explorer.
 :FilessSync             Apply pending buffer edits.
-:FilessStatus           Toggle the status window. The window opens
-                        automatically for clipboard entries and pending edits.
+:FilessStatus           Show the transient status hover for clipboard and
+                        pending changes.
 
 ==============================================================================
                                                                   *filess-api*
@@ -79,8 +79,9 @@ dd      Cut current line(s) into the incremental clipboard
 yy      Copy current line(s) into the incremental clipboard
 p       Paste all available clipboard entries into the focused directory
 +       Toggle incremental clipboard mode (accumulate or latest only)
--       Clear the clipboard; close the status window when nothing remains
-_       Revert the pending change under the cursor
+-       Clear clipboard entries
+_       Clear all pending changes
+K       Show the status hover
 <Esc>   Clear multi-selection
 
 Visual mode:
@@ -112,53 +113,40 @@ the entry.
 
 ==============================================================================
                                                  *filess-status* *filess-clipboard*
-Clipboard and status window ~
-`dd` marks the current line as cut without removing it from the buffer. The
-line stays visible with a pending highlight and is listed in the status window
-together with reusable copies.
+Clipboard and status hover ~
+`dd` cuts the current entry and removes it from the explorer immediately, so
+the visible directory matches the post-sync state. `yy` copies without
+removing the source. Both are listed in the status hover.
 
-The status window also lists pending file changes: creates, renames, moves,
-copies, and deletes that will run on synchronization. The aligned prefixes are
-`NEW`, `RE`, `CP`, `MV`, and `DEL`.
+`K` opens a transient, non-focusable hover for the clipboard and pending
+changes. It closes when the cursor moves and is not a persistent window. It
+does not auto-open.
+`:FilessStatus` and `filess.status()` show the same hover.
+
+Pending changes use the short prefixes `N` (new), `R` (rename), `C` (copy),
+`M` (move), and `D` (delete). Two-path actions use a second line. Clipboard
+entries have no cut/copy text prefix; their highlight is the indicator.
+Pending actions have no status highlight. Both sections show entry icons.
 
 - `+` toggles incremental mode. It starts disabled. Enabled: cut/copy entries
   accumulate across directories. Disabled: each cut/copy operation replaces
   the previous batch, so only the latest selection is kept.
-- `-` clears clipboard entries immediately. Pending file changes remain until
-  they are reverted or synchronized.
-- `_` reverts the pending change under the cursor, in the explorer or the
-  status window.
-- The window opens automatically for clipboard entries and pending edits,
-  unless closed manually. It closes when the clipboard is empty and no pending
-  changes remain.
-- Clicking a clipboard entry removes it; clicking a pending change reverts it.
-- Pending changes with two paths use two lines.
-- A cut stays visible and tracked until synchronization.
+- `-` clears clipboard entries immediately. Pending file changes remain.
+- `_` clears all pending changes: buffer edits are discarded, cut sources are
+  restored, and pasted copy/move targets are removed. Copy-only clipboard
+  entries remain reusable.
+- A cut source disappears from its explorer buffer until it is restored by
+  paste-back, cancellation, or clearing pending changes.
 - Removing a cut from the clipboard only forgets the clipboard item; its
-  pending move or delete remains pending. Revert the pending change to restore
-  the source and remove any pasted target.
+  pending move or delete remains pending.
 - Removing a copy forgets the clipboard entry; the source is untouched.
-- In the explorer, copy/move targets use `FilessPendingTarget` (linked to
-  `Added`). Copy sources use `FilessPendingCopySource` (linked to `MoreMsg`);
-  move sources use `FilessPendingMoveSource` (linked to `Comment`). A cut which
-  will be deleted uses `FilessStatusDelete`.
-- The `CP` and `MV` pending lines use `FilessStatusCopy` (linked to `MoreMsg`)
-  and `FilessStatusMove` (linked to `Special`). All pending highlight groups
-  link to built-in groups.
 - The clipboard is scoped to the current explorer session.
-- Window paths are relative to the project root (the Git root, otherwise the
-  current working directory); paths outside it stay absolute.
-- Long paths are truncated on the left with `…`, keeping the file name tail
-  visible. With `wrap` enabled in the status window, full paths are shown.
-- The window opens top-right without taking focus, stays below explorer and
-  preview windows, sizes its height to its contents, and shows entry icons.
-- Set `windows.width_status` and `windows.border` in `setup()` to change
-  window width and border.
+- Hover paths are relative to the project root (the Git root, otherwise the
+  current working directory); paths outside it stay absolute. Long paths wrap.
+- Set `windows.width_status` and `windows.border` in `setup()` to change the
+  hover width and border.
 - Set `options.incremental_clipboard = true` to start with incremental mode
   enabled (the default is disabled).
-- In the window: `d` removes the clipboard entry or reverts the pending change
-  under the cursor, `D` clears with confirmation, `_` also reverts a pending
-  change, `q` or `<Esc>` closes it, and `+`/`-` work as above.
 
 A cut that is never pasted becomes a deletion when `=` is used, matching
 mini.files' cut semantics. Source files stay on disk until synchronization.
@@ -210,7 +198,7 @@ Set `content.icons = false` to disable icons.
 ==============================================================================
                                                                 *filess-options*
 Options ~
-windows.width_status     Content width of the status window.
+windows.width_status     Maximum width of the status hover.
 
 windows.preview            Show a read-only preview of the entry under cursor.
 windows.width_focus        Content width of the focused column.

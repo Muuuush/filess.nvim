@@ -134,9 +134,27 @@ local function refresh_status(explorer)
   if ok then status.refresh(explorer) end
 end
 
-local function auto_open_status(explorer)
-  local ok, status = pcall(require, 'filess.status')
-  if ok then status.auto_open(explorer, { clipboard = true }) end
+local function hide_cut_sources(explorer, items)
+  local by_view = {}
+  for _, item in ipairs(items) do
+    local entry = find_entry(explorer, item.meta.path_id, 'cut')
+    if entry ~= nil and item.view ~= nil and item.lnum ~= nil then
+      by_view[item.view] = by_view[item.view] or {}
+      table.insert(by_view[item.view], item.lnum)
+    end
+  end
+  for view, lnums in pairs(by_view) do
+    if #lnums > 0 and view_mod.is_valid_buf(view.buf) then
+      -- Hiding a cut is a pending-state operation, not an undoable text edit.
+      local undolevels = vim.bo[view.buf].undolevels
+      vim.bo[view.buf].undolevels = -1
+      local ok, err = pcall(view_mod.delete_lines, explorer, view, lnums)
+      vim.bo[view.buf].undolevels = undolevels
+      if not ok then
+        util.notify('filess: cannot hide cut source: ' .. tostring(err), vim.log.levels.WARN)
+      end
+    end
+  end
 end
 
 local function sync_system_clipboard(items)
@@ -168,11 +186,12 @@ M.cut = function(explorer)
   if #items == 0 then return notify_empty('cut') end
   local added = add_entries(explorer, items, 'cut')
   sync_system_clipboard(items)
+  hide_cut_sources(explorer, items)
   selection.clear(explorer)
   local explorer_mod = require('filess.explorer')
   explorer_mod.update_window_titles(explorer)
   explorer_mod.update_preview(explorer)
-  auto_open_status(explorer)
+  refresh_status(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: cut %d item(s)', added))
 end
@@ -188,7 +207,7 @@ M.copy = function(explorer)
   local added = add_entries(explorer, items, 'copy')
   sync_system_clipboard(items)
   selection.clear(explorer)
-  auto_open_status(explorer)
+  refresh_status(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: copied %d item(s)', added))
 end
@@ -225,7 +244,8 @@ M.cut_visual = function(explorer)
   if #items == 0 then return notify_empty('cut') end
   local added = add_entries(explorer, items, 'cut')
   sync_system_clipboard(items)
-  auto_open_status(explorer)
+  hide_cut_sources(explorer, items)
+  refresh_status(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: cut %d item(s)', added))
 end
@@ -239,7 +259,7 @@ M.copy_visual = function(explorer)
   if #items == 0 then return notify_empty('copy') end
   local added = add_entries(explorer, items, 'copy')
   sync_system_clipboard(items)
-  auto_open_status(explorer)
+  refresh_status(explorer)
   refresh_decor(explorer)
   util.notify(string.format('filess: copied %d item(s)', added))
 end
@@ -495,6 +515,18 @@ M.clear_cut = function(explorer)
   refresh_decor(explorer)
 end
 
+M.clear_pending = function(explorer)
+  if explorer == nil then return end
+  local clipboard = ensure(explorer)
+  for index = #clipboard.entries, 1, -1 do
+    if clipboard.entries[index].op == 'cut' then table.remove(clipboard.entries, index) end
+  end
+  clipboard.pending_cuts = {}
+  clipboard.copy_targets = {}
+  refresh_status(explorer)
+  refresh_decor(explorer)
+end
+
 M.get_cut_entries = function(explorer)
   local res = {}
   if explorer == nil then return res end
@@ -570,7 +602,7 @@ M.toggle_incremental = function(explorer)
   local clipboard = ensure(explorer)
   clipboard.incremental = not clipboard.incremental
   if not clipboard.incremental then trim_to_latest_batch(explorer) end
-  auto_open_status(explorer)
+  refresh_status(explorer)
   refresh_decor(explorer)
   if clipboard.incremental then
     util.notify('filess: incremental clipboard enabled')

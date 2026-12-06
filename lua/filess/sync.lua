@@ -34,10 +34,10 @@ M.compute = function(explorer)
     cut_entries = clipboard_mod.get_cut_entries(explorer)
   end
 
-  -- Cuts are markers: the source line stays visible in its buffer. At sync a
-  -- cut source behaves as removed, so a pasted target turns into a move and
-  -- an unpasted cut turns into a deletion. Detached cuts remain pending even
-  -- when they are no longer listed in the clipboard.
+  -- Cuts remove the source line from its buffer but keep the entry pending.
+  -- At sync a cut source behaves as removed, so a pasted target turns into a
+  -- move and an unpasted cut turns into a deletion. Detached cuts remain
+  -- pending even when they are no longer listed in the clipboard.
   for _, entry in ipairs(cut_entries) do
     if entry.op == 'cut' and entry.path ~= nil then
       delete_map[util.norm(entry.path)] = true
@@ -218,31 +218,6 @@ M.compute = function(explorer)
   vim.list_extend(res, delete)
   vim.list_extend(res, after_delete)
   return res
-end
-
--- Line highlights for the explorer gutter/statuscolumn and directory preview.
--- Targets share the Added link; copy and move sources use distinct built-in
--- links. A cut which will be deleted uses the delete color.
-M.pending_line_highlights = function(explorer)
-  local target, source = {}, {}
-  for _, action in ipairs(M.compute(explorer)) do
-    local from = action.from and util.norm(action.from) or nil
-    local to = action.to and util.norm(action.to) or nil
-    if action.action == 'create' then
-      if to ~= nil then target[to] = 'FilessStatusCreate' end
-    elseif action.action == 'delete' then
-      if from ~= nil then source[from] = 'FilessStatusDelete' end
-    elseif action.action == 'copy' then
-      if to ~= nil then target[to] = 'FilessPendingTarget' end
-      if from ~= nil then source[from] = 'FilessPendingCopySource' end
-    elseif action.action == 'move' then
-      if to ~= nil then target[to] = 'FilessPendingTarget' end
-      if from ~= nil then source[from] = 'FilessPendingMoveSource' end
-    elseif action.action == 'rename' then
-      if to ~= nil then target[to] = 'FilessStatusChange' end
-    end
-  end
-  return { source = source, target = target }
 end
 
 local function action_line(action, permanent)

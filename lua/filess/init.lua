@@ -13,8 +13,6 @@ local highlights = {
   FilessSignColumn = { link = 'SignColumn' },
   FilessCursorLineSign = { link = 'CursorLineSign' },
   FilessSelected = { link = 'Visual' },
-  FilessCut = { link = 'DiffDelete' },
-  FilessCopied = { link = 'DiffAdd' },
   FilessFileIcon = { link = 'Normal' },
   FilessDirIcon = { link = 'Directory' },
   FilessDirOpenIcon = { link = 'Directory' },
@@ -22,16 +20,6 @@ local highlights = {
   FilessNewIcon = { link = 'Comment' },
   FilessClipboardCut = { link = 'DiffDelete' },
   FilessClipboardCopy = { link = 'DiffAdd' },
-  FilessStatusHeader = { link = 'Title' },
-  FilessStatusCreate = { link = 'DiffAdd' },
-  FilessStatusDelete = { link = 'DiffDelete' },
-  FilessStatusChange = { link = 'DiffChange' },
-  FilessStatusCopy = { link = 'MoreMsg' },
-  FilessStatusMove = { link = 'Special' },
-  FilessPendingCopySource = { link = 'MoreMsg' },
-  FilessPendingMoveSource = { link = 'Comment' },
-  FilessPendingTarget = { link = 'Added' },
-  FilessPendingSource = { link = 'Comment' },
 }
 
 local function define_highlights()
@@ -69,6 +57,8 @@ M.setup = function(opts)
       for tabpage, explorer in pairs(state.explorers) do
         if not vim.api.nvim_tabpage_is_valid(tabpage) then
           state.remove_explorer(tabpage)
+          local ok_status, status = pcall(require, 'filess.status')
+          if ok_status then status.close(explorer) end
           if explorer.augroup ~= nil then pcall(vim.api.nvim_del_augroup_by_id, explorer.augroup) end
           require('filess.view').cleanup(explorer)
         end
@@ -86,7 +76,7 @@ M.setup = function(opts)
   set_command('FilessClose', function() M.close() end, 'Close filess file explorer')
   set_command('FilessToggle', function() M.toggle() end, 'Toggle filess file explorer')
   set_command('FilessSync', function() M.synchronize() end, 'Synchronize filess file explorer')
-  set_command('FilessStatus', function() M.status() end, 'Toggle filess status window')
+  set_command('FilessStatus', function() M.status() end, 'Show filess status hover')
 
   return M
 end
@@ -120,7 +110,7 @@ M.status = function()
     vim.notify('filess: no active explorer', vim.log.levels.WARN, { title = 'filess' })
     return
   end
-  return require('filess.status').toggle(explorer)
+  return require('filess.status').hover(explorer)
 end
 
 M.refresh = function()

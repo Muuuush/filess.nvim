@@ -68,7 +68,7 @@ M.is_under = function(parent, child)
 end
 
 -- Project-relative display paths, shared by the system clipboard export and
--- the status window. Paths outside the project stay absolute.
+-- the status hover. Paths outside the project stay absolute.
 M.project_root = function()
   local cwd = M.norm(vim.fn.getcwd())
   return M.norm(vim.fs.root(cwd, '.git') or cwd)

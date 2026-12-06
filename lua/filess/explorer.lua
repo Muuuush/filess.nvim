@@ -147,31 +147,6 @@ local function close_preview(explorer)
   explorer.preview = { win = nil, buf = nil, path = nil }
 end
 
-local function preview_clipboard_ids(explorer)
-  local res = {}
-  for _, entry in ipairs((explorer and explorer.clipboard and explorer.clipboard.entries) or {}) do
-    if entry.path_id ~= nil then res[entry.path_id] = true end
-  end
-  return res
-end
-
-local function preview_pending(explorer)
-  local empty = { source = {}, target = {} }
-  local ok, sync = pcall(require, 'filess.sync')
-  if not ok then return empty end
-  local ok_pending, result = pcall(sync.pending_line_highlights, explorer)
-  return ok_pending and result or empty
-end
-
-local function preview_line_hl(pending, clipboard_ids, path, name, path_id)
-  local full = util.norm(util.join(path, name))
-  local hl = pending.target[full] or pending.source[full]
-  if hl == nil and path_id ~= nil and clipboard_ids[path_id] then
-    hl = 'FilessPendingCopySource'
-  end
-  return hl
-end
-
 local function preview_name(name)
   return (name:gsub('%z', '\\0'):gsub('\r', '\\r'):gsub('\n', '\\n'))
 end
@@ -183,9 +158,7 @@ end
 local function preview_from_view(explorer, view, max_lines)
   if not view_mod.is_valid_buf(view.buf) then return nil end
   view_mod.refresh_meta(explorer, view)
-  local clipboard_ids = preview_clipboard_ids(explorer)
-  local pending = preview_pending(explorer)
-  local lines, icon_meta, hl_meta = {}, {}, {}
+  local lines, icon_meta = {}, {}
 
   for _, meta in ipairs(view.meta) do
     if #lines >= max_lines then break end
@@ -197,14 +170,12 @@ local function preview_from_view(explorer, view, max_lines)
         lines[#lines + 1] = name
         local icon, hl = icons.get(name, meta.is_dir, false, meta.is_link)
         icon_meta[#lines] = { icon = icon, hl = hl }
-        local line_hl = preview_line_hl(pending, clipboard_ids, view.path, meta.name, meta.path_id)
-        if line_hl ~= nil then hl_meta[#lines] = line_hl end
       end
     end
   end
 
   if #lines == 0 then return { '-Empty directory-' }, nil, nil end
-  return lines, icon_meta, hl_meta
+  return lines, icon_meta, nil
 end
 
 local function read_preview_lines(path, max_lines, explorer)
@@ -218,21 +189,16 @@ local function read_preview_lines(path, max_lines, explorer)
 
     local entries = util.read_dir(path)
     if entries == nil then return { '-No access-' }, nil, nil end
-    local clipboard_ids = preview_clipboard_ids(explorer)
-    local pending = preview_pending(explorer)
-    local lines, icon_meta, hl_meta = {}, {}, {}
+    local lines, icon_meta = {}, {}
     for _, entry in ipairs(entries) do
       if #lines >= max_lines then break end
       local name = preview_name(entry.name)
       lines[#lines + 1] = name
       local icon, hl = icons.get(name, entry.fs_type == 'directory', false, entry.is_link)
       icon_meta[#lines] = { icon = icon, hl = hl }
-      local path_id = path_index.get_id(entry.path)
-      local line_hl = preview_line_hl(pending, clipboard_ids, path, entry.name, path_id)
-      if line_hl ~= nil then hl_meta[#lines] = line_hl end
     end
     if #lines == 0 then return { '-Empty directory-' }, nil, nil end
-    return lines, icon_meta, hl_meta
+    return lines, icon_meta, nil
   end
   if fs_type ~= 'file' then return { '-Special file-' }, nil, nil end
 
@@ -830,6 +796,11 @@ M.refresh = function(explorer, opts)
 end
 
 local function has_pending_changes(explorer)
+  local ok, sync = pcall(require, 'filess.sync')
+  if ok then
+    local ok_compute, actions = pcall(sync.compute, explorer)
+    if ok_compute then return #actions > 0 end
+  end
   for _, view in pairs(explorer.views) do
     if view.edited then return true end
   end

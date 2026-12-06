@@ -64,10 +64,24 @@ local function focus_line(ex, view, name)
   return lnum, meta
 end
 
+local function show_status(ex)
+  require('filess.status').hover(ex)
+  return require('filess.status').get_hover()
+end
+
+local function status_text(ex)
+  local buf = require('filess.status').get_hover()
+  if buf == nil or not vim.api.nvim_buf_is_valid(buf) then return '' end
+  return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
+end
+
 local function status_entry_line(ex)
-  for _, line in ipairs(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)) do
-    if line:find('%[copy%]') or line:find('%[cut') then return line end
-  end
+  local buf = require('filess.status').get_hover()
+  if buf == nil or not vim.api.nvim_buf_is_valid(buf) then return nil end
+  local first = math.huge
+  for lnum in pairs(ex.status.entry_rows or {}) do first = math.min(first, lnum) end
+  if first == math.huge then return nil end
+  return vim.api.nvim_buf_get_lines(buf, first - 1, first, false)[1]
 end
 
 local function line_hl(view, lnum)
@@ -123,24 +137,12 @@ do
   check(config.defaults.windows.width_status == 40, 'status width defaults to 40')
   check(config.defaults.mappings.toggle_incremental == '+', 'incremental toggle defaults to +')
   check(config.defaults.mappings.clear_clipboard == '-', 'clipboard clear defaults to -')
-  check(config.defaults.mappings.undo_pending == '_', 'undo pending defaults to _')
+  check(config.defaults.mappings.clear_pending == '_', 'clear pending defaults to _')
+  check(config.defaults.mappings.status == 'K', 'status hover defaults to K')
   check(config.defaults.options.incremental_clipboard == false, 'incremental clipboard defaults to off')
   check(config.defaults.mappings.trim_left == '<' and config.defaults.mappings.trim_right == '>',
     'trim mappings default to < and >')
   check(config.defaults.mappings.reset == '<BS>', 'reset defaults to Backspace')
-end
-
--- Pending highlight links ----------------------------------------------------
-section('pending highlight links')
-do
-  local function link(name)
-    return vim.api.nvim_get_hl(0, { name = name, link = true }).link
-  end
-  check(link('FilessPendingMoveSource') == 'Comment', 'move source links to Comment')
-  check(link('FilessPendingCopySource') == 'MoreMsg', 'copy source links to MoreMsg')
-  check(link('FilessPendingTarget') == 'Added', 'copy/move target links to Added')
-  check(link('FilessStatusCopy') == 'MoreMsg', 'CP pending change links to MoreMsg')
-  check(link('FilessStatusMove') == 'Special', 'MV pending change links to Special')
 end
 
 -- Path helpers ---------------------------------------------------------------
@@ -284,12 +286,8 @@ do
   check(#require('filess.clipboard').get_entries(ex) == 2, 'two cut entries collected across edits')
   local src_view = ex.views[ex.anchor]
   local src_lines = vim.api.nvim_buf_get_lines(src_view.buf, 0, -1, false)
-  check(#src_lines == 4, 'cut entries stay visible in source buffer')
-  local cut_marks = 0
-  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(src_view.buf, -1, 0, -1, { details = true })) do
-    if mark[4].line_hl_group == 'FilessStatusDelete' then cut_marks = cut_marks + 1 end
-  end
-  check(cut_marks == 2, 'cut entries are marked like copies')
+  check(#src_lines == 2 and src_lines[1] == 'dst' and src_lines[2] == 'b.txt',
+    'cut entries disappear from the source buffer')
 
   go_in(ex, 'dst')
   require('filess.clipboard').paste(ex)
@@ -336,11 +334,11 @@ do
   vim.wait(50)
   check(#require('filess.clipboard').get_entries(ex) == 1, 'dd mapping cuts current line')
   check(copied_system_text == root .. '/a.txt', 'dd exports the cut path')
-  check(#vim.api.nvim_buf_get_lines(view.buf, 0, -1, false) == 2, 'dd keeps the line visible')
+  check(#vim.api.nvim_buf_get_lines(view.buf, 0, -1, false) == 1, 'dd hides the cut line')
   vim.api.nvim_feedkeys('p', 'x', false)
   vim.wait(50)
   check(#require('filess.clipboard').get_entries(ex) == 0, 'p mapping returns paste-back cut')
-  check(#vim.api.nvim_buf_get_lines(view.buf, 0, -1, false) == 2, 'p keeps the line in place')
+  check(#vim.api.nvim_buf_get_lines(view.buf, 0, -1, false) == 2, 'p restores the line')
   close(ex)
 end
 
@@ -379,7 +377,8 @@ do
 
   vim.api.nvim_buf_set_lines(view.buf, -1, -1, false, { 'new.txt' })
   require('filess.view').refresh_meta(ex, view)
-  vim.api.nvim_win_set_cursor(ex.win_by_depth[1], { 3, 0 })
+  local new_lnum = line_of(view, 'new.txt')
+  vim.api.nvim_win_set_cursor(ex.win_by_depth[1], { new_lnum, 0 })
   require('filess.clipboard').copy(ex)
   check(copied_system_text == root .. '/a.txt\n' .. root .. '/b.txt',
     'unsynchronized new entry leaves system clipboard unchanged')
@@ -405,23 +404,19 @@ do
   select_name(ex, 'main.lua')
   require('filess.clipboard').copy(ex)
   check(copied_system_text == 'src/main.lua', 'Git project path is relative to repository root')
+  show_status(ex)
   local status_line = status_entry_line(ex)
-  check(status_line == '[copy] src/main.lua', 'status window shows the project-relative path')
+  check(status_line == 'src/main.lua', 'status hover shows the project-relative path')
+  local buf = require('filess.status').get_hover()
+  check(line_hl({ buf = buf }, ex.status.entry_rows and next(ex.status.entry_rows)) == 'FilessClipboardCopy',
+    'clipboard entries use the clipboard highlight')
 
   select_name(ex, long_name)
   require('filess.clipboard').copy(ex)
+  show_status(ex)
   status_line = status_entry_line(ex)
-  check(status_line:find('…', 1, true) ~= nil, 'narrow status window marks left truncation')
-  check(status_line:sub(-17) == 'status-window.txt', 'left truncation keeps the file name tail')
-  check(not status_line:find('src/', 1, true), 'left truncation drops the leading path')
-  local textoff = vim.fn.getwininfo(ex.status.win)[1].textoff
-  check(vim.fn.strdisplaywidth(status_line) <= 42 - textoff,
-    'truncated status line fits the window')
-  vim.wo[ex.status.win].wrap = true
-  require('filess.status').refresh(ex)
-  status_line = status_entry_line(ex)
-  check(status_line:find(long_name, 1, true) ~= nil, 'wrap keeps the whole entry name')
-  check(status_line:find('…', 1, true) == nil, 'wrap disables left truncation')
+  check(status_line:find(long_name, 1, true) ~= nil, 'status hover keeps the whole entry name')
+  check(status_line:find('…', 1, true) == nil, 'status hover does not truncate paths')
   close(ex)
 
   ex = open(util.parent(project))
@@ -593,18 +588,22 @@ do
   vim.api.nvim_win_set_cursor(win, { 1, 0 })
   vim.api.nvim_feedkeys('Vj', 'x', false)
   vim.wait(20)
-  vim.api.nvim_feedkeys('d', 'x', false)
-  vim.wait(50)
-  local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
-  check(#require('filess.clipboard').get_entries(ex) == 2, 'visual d cuts both selected lines')
-  check(copied_system_text == root .. '/a.txt\n' .. root .. '/b.txt', 'visual d exports both paths')
-  check(#lines == 3, 'visual cut keeps selected lines visible')
-  vim.api.nvim_win_set_cursor(win, { 1, 0 })
-  vim.api.nvim_feedkeys('Vj', 'x', false)
-  vim.wait(20)
   vim.api.nvim_feedkeys('y', 'x', false)
   vim.wait(50)
   check(copied_system_text == root .. '/a.txt\n' .. root .. '/b.txt', 'visual y exports both paths')
+  check(#require('filess.clipboard').get_entries(ex) == 2, 'visual y copies both selected lines')
+  local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
+  check(#lines == 3, 'visual copy keeps selected lines visible')
+
+  vim.api.nvim_win_set_cursor(win, { 1, 0 })
+  vim.api.nvim_feedkeys('Vj', 'x', false)
+  vim.wait(20)
+  vim.api.nvim_feedkeys('d', 'x', false)
+  vim.wait(50)
+  lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
+  check(#require('filess.clipboard').get_entries(ex) == 2, 'visual d cuts both selected lines')
+  check(copied_system_text == root .. '/a.txt\n' .. root .. '/b.txt', 'visual d exports both paths')
+  check(#lines == 1 and lines[1] == 'c.txt', 'visual cut hides the selected lines')
   close(ex)
 end
 
@@ -631,9 +630,10 @@ do
   check(#require('filess.clipboard').get_entries(ex) == 0,
     'visual block d does not add clipboard entries')
   require('filess.view').on_edit(ex, view)
-  check(ex.status.win ~= nil, 'visual block edit opens the status window')
-  local status_text = table.concat(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false), '\n')
-  check(status_text:find('RE  ', 1, true) ~= nil, 'visual block edit lists renames')
+  show_status(ex)
+  check(ex.status.win ~= nil, 'K opens the status hover')
+  local text = status_text(ex)
+  check(text:find('R ', 1, true) ~= nil, 'visual block edit lists renames')
   close(ex)
 end
 
@@ -653,6 +653,24 @@ do
   check(util.exists(root .. '/a.txt'), 'source file still exists after paste-back')
   local lines = vim.api.nvim_buf_get_lines(ex.views[root].buf, 0, -1, false)
   check(#lines == 2, 'source line is back in the buffer')
+  close(ex)
+end
+
+-- Restoring a cut into an otherwise empty directory ------------------------
+section('restore cut into empty directory')
+do
+  local root = new_root('emptyrestore')
+  write_file(root .. '/only.txt', 'only')
+  local ex = open(root)
+  local view = ex.views[root]
+  select_name(ex, 'only.txt')
+  require('filess.clipboard').cut(ex)
+  local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
+  check(#lines == 1 and lines[1] == '', 'cutting the only entry leaves the empty placeholder')
+  check(require('filess.clipboard').cancel_cut(ex, root .. '/only.txt') == true,
+    'cancel the only pending cut')
+  lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
+  check(#lines == 1 and lines[1] == 'only.txt', 'restoring replaces the empty placeholder')
   close(ex)
 end
 
@@ -693,8 +711,8 @@ do
   close(ex)
 end
 
--- Copy and status window -----------------------------------------------------
-section('copy / status window / cancel move')
+-- Copy and status hover ------------------------------------------------------
+section('copy / status hover / cancel move')
 do
   local root = new_root('copy')
   write_file(root .. '/src/a.txt', 'a')
@@ -705,22 +723,22 @@ do
   require('filess.clipboard').copy(ex)
   local entries = require('filess.clipboard').get_entries(ex)
   check(#entries == 1 and entries[1].op == 'copy', 'copy entry recorded')
-  check(ex.status.win ~= nil, 'status window opens automatically after copy')
-  check(vim.api.nvim_win_get_config(ex.status.win).width == 42,
-    'status window uses windows.width_status')
+  check(ex.status.win == nil, 'copy no longer opens a persistent status window')
+  show_status(ex)
   local copy_line = status_entry_line(ex)
-  check(copy_line ~= nil and copy_line:find('%[copy%]') ~= nil, 'status window lists copy entry')
+  check(copy_line ~= nil, 'K hover lists the copy entry')
+  check(copy_line:find('%[copy%]') == nil, 'clipboard entry has no copy prefix')
   check(ex.clipboard.incremental == false, 'incremental clipboard is off by default')
   vim.api.nvim_feedkeys('+', 'x', false)
   check(ex.clipboard.incremental == true, '+ enables incremental clipboard')
-  check(ex.status.win ~= nil, 'status window stays open while the clipboard is non-empty')
   vim.api.nvim_feedkeys('+', 'x', false)
   check(ex.clipboard.incremental == false, '+ disables incremental clipboard again')
-  require('filess.status').toggle(ex)
-  check(ex.status.win == nil, 'the status window can still be closed manually')
+  require('filess.status').close(ex)
+  check(require('filess.status').get_hover() == nil, 'the status hover can be closed')
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
-  check(ex.status.win ~= nil, 'a new entry reopens the status window')
+  show_status(ex)
+  check(require('filess.status').get_hover() ~= nil, 'K reopens the status hover')
 
   go_in(ex, 'dst')
   require('filess.clipboard').paste(ex)
@@ -751,8 +769,7 @@ do
   local remaining = vim.api.nvim_buf_get_lines(current_view(ex).buf, 0, -1, false)
   check(#remaining == 2, 'clipboard removal keeps the copy and cut target lines')
   local src_view = ex.views[ex.anchor]
-  local _, meta = line_of(src_view, 'a.txt')
-  check(meta ~= nil, 'source line stays in the buffer')
+  check(line_of(src_view, 'a.txt') == nil, 'cut source line is hidden in the buffer')
   local has_move = false
   for _, action in ipairs(require('filess.sync').compute(ex)) do
     if action.action == 'move' and util.norm(action.from) == util.norm(root .. '/src/a.txt') then
@@ -765,28 +782,32 @@ do
   local remaining_after = vim.api.nvim_buf_get_lines(current_view(ex).buf, 0, -1, false)
   check(#remaining_after == 1 and remaining_after[1] == 'a.txt',
     'cancelling the move removes only the pasted cut target')
+  check(line_of(src_view, 'a.txt') ~= nil, 'cancelling restores the hidden source line')
   close(ex)
 end
 
--- Status window border follows windows.border -------------------------------
-section('status window border')
+-- Status hover border follows windows.border -------------------------------
+section('status hover border')
 do
   local root = new_root('clipborder')
   write_file(root .. '/a.txt', 'a')
   local ex = open(root, { windows = { border = 'double' } })
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
-  local border = vim.api.nvim_win_get_config(ex.status.win).border
-  check(border[1] == '╔' and border[2] == '═', 'status window uses windows.border')
+  show_status(ex)
+  local win = select(2, require('filess.status').get_hover())
+  local border = vim.api.nvim_win_get_config(win).border
+  check(border[1] == '╔' and border[2] == '═', 'status hover uses windows.border')
   ex.opts.windows.border = 'single'
-  require('filess.status').refresh(ex)
-  border = vim.api.nvim_win_get_config(ex.status.win).border
-  check(border[1] == '┌' and border[2] == '─', 'status window border follows runtime config changes')
+  show_status(ex)
+  win = select(2, require('filess.status').get_hover())
+  border = vim.api.nvim_win_get_config(win).border
+  check(border[1] == '┌' and border[2] == '─', 'status hover border follows runtime config changes')
   close(ex)
 end
 
--- Status window shows clipboard entries and pending changes -------------------
-section('status window content')
+-- Status hover shows clipboard entries and pending changes -------------------
+section('status hover content')
 do
   local root = new_root('statuscontent')
   write_file(root .. '/a.txt', 'a')
@@ -794,62 +815,79 @@ do
   local ex = open(root)
   local status = require('filess.status')
 
-  status.toggle(ex)
-  check(ex.status.win == nil, 'status window does not open with nothing to show')
+  status.hover(ex)
+  check(status.get_hover() == nil, 'status hover does not open with nothing to show')
 
   local view = ex.views[root]
+  local k_mapped = false
+  for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(view.buf, 'n')) do
+    if mapping.lhs == 'K' then k_mapped = true end
+  end
+  check(k_mapped, 'K is mapped to the status hover')
   vim.api.nvim_buf_set_text(view.buf, 1, 0, 1, 1, { 'renamed' })
   require('filess.view').refresh_meta(ex, view)
-  status.on_edit(ex)
-  check(ex.status.win ~= nil, 'status window opens for pending changes')
-  local lines = vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)
+  show_status(ex)
+  local lines = vim.api.nvim_buf_get_lines(select(1, status.get_hover()), 0, -1, false)
   local text = table.concat(lines, '\n')
   check(text:find('Pending changes (1)', 1, true) ~= nil, 'status shows the pending change count')
-  check(text:find('RE  ', 1, true) ~= nil, 'status labels renames')
+  check(text:find('R ', 1, true) ~= nil, 'status uses the short R prefix for renames')
   check(text:find('renamed.txt', 1, true) ~= nil, 'status shows the rename target')
 
+  local count_empty = 0
+  for _, line in ipairs(lines) do
+    if line == '' then count_empty = count_empty + 1 end
+  end
+  check(count_empty == 0, 'status hover has no blank lines')
+
   local ns = vim.api.nvim_get_namespaces()['filess_status']
-  local marks = vim.api.nvim_buf_get_extmarks(ex.status.buf, ns, 0, -1, { details = true })
+  local marks = vim.api.nvim_buf_get_extmarks(select(1, status.get_hover()), ns, 0, -1, { details = true })
   local hl_by_line = {}
   for _, mark in ipairs(marks) do
     hl_by_line[mark[2] + 1] = mark[4] and mark[4].line_hl_group
   end
-  local pending_row
+  local header_row
   for index, line in ipairs(lines) do
-    if line:find('Pending changes', 1, true) ~= nil then pending_row = index end
+    if line:find('Pending changes', 1, true) ~= nil then header_row = index end
   end
-  check(hl_by_line[pending_row] == 'FilessStatusHeader', 'pending header keeps its highlight')
-  check(hl_by_line[#lines] ~= nil and hl_by_line[#lines]:find('FilessStatus') == 1,
-    'last pending change is highlighted')
+  check(hl_by_line[header_row] == nil, 'pending header has no status highlight')
+  check(hl_by_line[#lines] == nil, 'pending action has no status highlight')
 
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
-  lines = vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)
+  show_status(ex)
+  lines = vim.api.nvim_buf_get_lines(select(1, status.get_hover()), 0, -1, false)
   text = table.concat(lines, '\n')
   check(text:find('Clipboard (1) [single]', 1, true) ~= nil, 'status shows the clipboard state')
-  check(text:find('%[copy%]') ~= nil and text:find('a.txt', 1, true) ~= nil,
-    'status shows clipboard entries')
+  check(text:find('%[copy%]') == nil and text:find('%[cut') == nil,
+    'clipboard entries have no cut/copy prefixes')
+  local entry_row = next(ex.status.entry_rows)
+  check(entry_row ~= nil and line_hl({ buf = select(1, status.get_hover()) }, entry_row) == 'FilessClipboardCopy',
+    'clipboard entries keep the clipboard highlight')
 
   require('filess.clipboard').clear_all(ex)
-  lines = vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)
+  show_status(ex)
+  lines = vim.api.nvim_buf_get_lines(select(1, status.get_hover()), 0, -1, false)
   text = table.concat(lines, '\n')
   check(text:find('Clipboard (0)', 1, true) ~= nil, 'clearing shows an empty clipboard')
   check(text:find('Pending changes (1)', 1, true) ~= nil,
     'clearing the clipboard keeps pending changes visible')
-  check(ex.status.win ~= nil, 'status window stays open while pending changes remain')
 
   status.close(ex)
+  check(status.get_hover() == nil, 'status hover closes on demand')
   vim.api.nvim_buf_set_text(view.buf, 0, 0, 0, 1, { 'A' })
   require('filess.view').refresh_meta(ex, view)
   status.on_edit(ex)
-  check(ex.status.win == nil, 'manual close keeps the status window closed on later edits')
-  status.toggle(ex)
-  check(ex.status.win ~= nil, 'the status window can be reopened after a manual close')
+  check(status.get_hover() == nil, 'edits do not reopen a closed status hover')
+  show_status(ex)
+  check(status.get_hover() ~= nil, 'K can reopen the status hover')
+  vim.cmd('doautocmd CursorMoved')
+  check(status.get_hover() == nil, 'status hover closes when the cursor moves')
+  status.close(ex)
   close(ex)
 end
 
--- Pending prefixes and explorer highlights ------------------------------------
-section('pending prefixes and explorer highlights')
+-- Short pending prefixes ----------------------------------------------------
+section('pending prefixes and icons')
 do
   local root = new_root('pendingstyle')
   write_file(root .. '/ren.txt', 'ren')
@@ -872,7 +910,6 @@ do
 
   select_name(ex, 'del.txt')
   clipboard.cut(ex)
-
   select_name(ex, 'copy.txt')
   clipboard.copy(ex)
   go_in(ex, 'dst')
@@ -885,12 +922,9 @@ do
   clipboard.paste(ex)
   explorer_mod.go_out()
 
-  status.on_edit(ex)
-  view_mod.decorate(ex, view)
-  local dst = ex.views[util.norm(root .. '/dst')]
-  view_mod.decorate(ex, dst)
-
-  local lines = vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)
+  show_status(ex)
+  local buf = select(1, status.get_hover())
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   local function find_action(prefix)
     for index, line in ipairs(lines) do
       if line:sub(1, #prefix) == prefix and line:sub(#prefix + 1, #prefix + 1) == ' ' then
@@ -898,141 +932,110 @@ do
       end
     end
   end
-  local rename_row, rename_line = find_action('RE')
-  local copy_row, copy_line = find_action('CP')
-  local move_row, move_line = find_action('MV')
-  local delete_row, delete_line = find_action('DEL')
-  local create_row, create_line = find_action('NEW')
-  check(rename_row and copy_row and move_row and delete_row and create_row,
-    'status lists all pending change prefixes')
-  check(rename_line:sub(1, 4) == 'RE  ' and copy_line:sub(1, 4) == 'CP  '
-    and move_line:sub(1, 4) == 'MV  ' and delete_line:sub(1, 4) == 'DEL '
-    and create_line:sub(1, 4) == 'NEW ',
-    'pending prefixes are padded and aligned')
-  check(lines[rename_row + 1]:sub(1, 7) == '    -> '
-    and lines[copy_row + 1]:sub(1, 7) == '    -> '
-    and lines[move_row + 1]:sub(1, 7) == '    -> ',
-    'two-path continuation lines line up with the prefix column')
+  local rename_row, rename_line = find_action('R')
+  local copy_row, copy_line = find_action('C')
+  local delete_row, delete_line = find_action('D')
+  local create_row, create_line = find_action('N')
+  local move_row, move_line = find_action('M')
+  check(rename_row and copy_row and delete_row and create_row and move_row,
+    'status lists the short pending prefixes')
+  check(rename_line:sub(1, 2) == 'R ' and copy_line:sub(1, 2) == 'C '
+    and delete_line:sub(1, 2) == 'D ' and create_line:sub(1, 2) == 'N '
+    and move_line:sub(1, 2) == 'M ',
+    'pending prefixes are one column wide')
+  check(lines[copy_row + 1]:sub(1, 5) == '  -> ',
+    'two-path continuation aligns after the short prefix')
 
-  local function status_hl(lnum) return line_hl({ buf = ex.status.buf }, lnum) end
-  check(status_hl(rename_row) == 'FilessStatusChange', 'rename uses the rename highlight')
-  check(status_hl(copy_row) == 'FilessStatusCopy', 'copy uses the copy highlight')
-  check(status_hl(move_row) == 'FilessStatusMove', 'move uses the move highlight')
-  check(status_hl(delete_row) == 'FilessStatusDelete', 'delete uses the delete highlight')
-  check(status_hl(create_row) == 'FilessStatusCreate', 'create uses the create highlight')
+  check(line_hl({ buf = buf }, rename_row) == nil and line_hl({ buf = buf }, copy_row) == nil
+    and line_hl({ buf = buf }, delete_row) == nil and line_hl({ buf = buf }, create_row) == nil,
+    'pending actions have no status highlight')
+  check(line_hl({ buf = buf }, next(ex.status.entry_rows)) == 'FilessClipboardCut',
+    'the clipboard entry keeps its highlight')
 
-  check(line_hl(view, line_of(view, 'Ren.txt')) == 'FilessStatusChange',
-    'explorer rename target uses the rename highlight')
-  check(line_hl(view, line_of(view, 'del.txt')) == 'FilessStatusDelete',
-    'explorer delete source uses the delete highlight')
-  check(line_hl(view, line_of(view, 'copy.txt')) == 'FilessPendingCopySource',
-    'explorer copy source uses the faint source highlight')
-  check(line_hl(view, line_of(view, 'move.txt')) == 'FilessPendingMoveSource',
-    'explorer move source uses the faint source highlight')
-  check(line_hl(view, line_of(view, 'new.txt')) == 'FilessStatusCreate',
-    'explorer create target uses the create highlight')
-  check(line_hl(dst, line_of(dst, 'copy.txt')) == 'FilessPendingTarget',
-    'explorer copy target uses the copy highlight')
-  check(line_hl(dst, line_of(dst, 'move.txt')) == 'FilessPendingTarget',
-    'explorer move target uses the move highlight')
+  local count_empty = 0
+  for _, line in ipairs(lines) do
+    if line == '' then count_empty = count_empty + 1 end
+  end
+  check(count_empty == 0, 'pending status has no blank lines')
+
+  local signs = 0
+  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
+    if mark[4] and mark[4].sign_text ~= nil then signs = signs + 1 end
+  end
+  check(signs >= 5, 'pending changes and clipboard entries have icons')
+
+  check(line_of(view, 'del.txt') == nil and line_of(view, 'move.txt') == nil,
+    'cut sources disappear from the explorer')
+  check(line_of(view, 'copy.txt') ~= nil and line_of(view, 'Ren.txt') ~= nil,
+    'copy sources and renamed lines stay visible')
+  check(line_hl(view, line_of(view, 'Ren.txt')) == nil,
+    'explorer lines have no pending highlight')
+  local dst = ex.views[util.norm(root .. '/dst')]
+  check(line_of(dst, 'copy.txt') ~= nil and line_of(dst, 'move.txt') ~= nil,
+    'copy and move targets are visible')
+  check(line_hl(dst, line_of(dst, 'copy.txt')) == nil and line_hl(dst, line_of(dst, 'move.txt')) == nil,
+    'target lines have no pending highlight')
   close(ex)
 end
 
--- Status window revert: clipboard entries and pending changes -----------------
-section('status window revert')
+-- Clear pending changes with _ ----------------------------------------------
+section('clear pending changes')
 do
-  local root = new_root('statusrevert')
+  local root = new_root('clearpending')
   write_file(root .. '/a.txt', 'a')
   write_file(root .. '/b.txt', 'b')
   write_file(root .. '/c.txt', 'c')
   vim.fn.mkdir(root .. '/dst', 'p')
   local ex = open(root)
-  local status = require('filess.status')
   local clipboard = require('filess.clipboard')
+  local status = require('filess.status')
   local view = ex.views[root]
 
-  -- Rename a.txt by editing one character.
   local a_lnum = line_of(view, 'a.txt')
   vim.api.nvim_buf_set_text(view.buf, a_lnum - 1, 0, a_lnum - 1, 1, { 'A' })
-  require('filess.view').refresh_meta(ex, view)
-  status.on_edit(ex)
-  check(ex.status.win ~= nil, 'status opens for a rename')
-  local status_lines = vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)
-  local rename_row, target_row
-  for index, line in ipairs(status_lines) do
-    if line:match('^RE%s') then rename_row = index end
-    if line:find('A.txt', 1, true) then target_row = index end
-  end
-  check(rename_row ~= nil and target_row == rename_row + 1, 'rename uses two lines')
-
-  vim.api.nvim_set_current_win(ex.status.win)
-  vim.api.nvim_win_set_cursor(ex.status.win, { target_row, 0 })
-  vim.api.nvim_feedkeys('d', 'x', false)
-  check(vim.api.nvim_buf_get_lines(view.buf, a_lnum - 1, a_lnum, false)[1] == 'a.txt',
-    'status d reverts the rename')
-  check(ex.status.win == nil, 'status closes after reverting the only change')
-
-  -- Create a line, then undo it from the explorer buffer.
   vim.api.nvim_buf_set_lines(view.buf, -1, -1, false, { 'new.txt' })
-  require('filess.view').refresh_meta(ex, view)
-  status.on_edit(ex)
-  local new_lnum
-  for index, line in ipairs(vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)) do
-    if line == 'new.txt' then new_lnum = index end
-  end
-  vim.api.nvim_set_current_win(ex.win_by_depth[1])
-  vim.api.nvim_win_set_cursor(ex.win_by_depth[1], { new_lnum, 0 })
-  status.undo_pending(ex)
-  check(not vim.tbl_contains(vim.api.nvim_buf_get_lines(view.buf, 0, -1, false), 'new.txt'),
-    'explorer undo removes a created line')
-
-  -- Delete b.txt and undo it from the status window.
-  local b_lnum
-  for index, line in ipairs(vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)) do
-    if line == 'b.txt' then b_lnum = index end
-  end
+  local b_lnum = line_of(view, 'b.txt')
   require('filess.view').delete_lines(ex, view, { b_lnum })
-  status.on_edit(ex)
-  local delete_row
-  for index, line in ipairs(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)) do
-    if line:match('^DEL%s') then delete_row = index end
-  end
-  vim.api.nvim_set_current_win(ex.status.win)
-  vim.api.nvim_win_set_cursor(ex.status.win, { delete_row, 0 })
-  status.undo_pending(ex)
-  check(vim.tbl_contains(vim.api.nvim_buf_get_lines(view.buf, 0, -1, false), 'b.txt'),
-    'status undo restores a deleted line')
 
-  -- Copy a.txt to dst; click the CP line to remove the target.
-  select_name(ex, 'a.txt')
+  select_name(ex, 'A.txt')
   clipboard.copy(ex)
   go_in(ex, 'dst')
   clipboard.paste(ex)
   local dst = current_view(ex)
-  check(vim.tbl_contains(vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false), 'a.txt'),
-    'copy target exists')
-  local copy_row
-  for index, line in ipairs(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)) do
-    if line:match('^CP%s') then copy_row = index end
-  end
-  local old_getmousepos = vim.fn.getmousepos
-  vim.fn.getmousepos = function() return { winid = ex.status.win, line = copy_row, column = 1 } end
-  status.click(ex)
-  vim.fn.getmousepos = old_getmousepos
-  check(not vim.tbl_contains(vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false), 'a.txt'),
-    'status click reverts a copy target')
-  check(#clipboard.get_entries(ex) == 1, 'reverting a copy keeps the clipboard entry')
+  check(vim.tbl_contains(vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false), 'A.txt'),
+    'copy target exists before clearing')
 
-  -- Click the clipboard entry line to remove it.
-  local entry_row
-  for index, line in ipairs(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)) do
-    if line:find('%[copy%]') then entry_row = index end
+  require('filess.explorer').set_depth(ex, 1, { focus = true })
+  select_name(ex, 'c.txt')
+  clipboard.cut(ex)
+  show_status(ex)
+  local status_text_before = status_text(ex)
+  check(status_text_before:find('Pending changes', 1, true) ~= nil,
+    'pending changes are listed before clearing')
+
+  local clear_mapping = false
+  for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(view.buf, 'n')) do
+    if mapping.lhs == '_' then clear_mapping = true end
   end
-  vim.fn.getmousepos = function() return { winid = ex.status.win, line = entry_row, column = 1 } end
-  status.click(ex)
-  vim.fn.getmousepos = old_getmousepos
-  check(#clipboard.get_entries(ex) == 0, 'status click removes a clipboard entry')
-  close(ex)
+  check(clear_mapping, '_ is mapped to clear pending changes')
+
+  status.clear_pending(ex)
+  check(status.get_hover() == nil, 'clearing pending closes the status hover')
+  check(#require('filess.sync').compute(ex) == 0, 'clearing pending removes every pending action')
+  check(not vim.tbl_contains(vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false), 'A.txt'),
+    'clearing pending removes pasted copy targets')
+  local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
+  check(vim.tbl_contains(lines, 'a.txt') and vim.tbl_contains(lines, 'b.txt')
+    and vim.tbl_contains(lines, 'c.txt') and not vim.tbl_contains(lines, 'new.txt'),
+    'clearing pending restores the on-disk directory state')
+
+  local old_confirm = util.confirm
+  local confirm_calls = 0
+  util.confirm = function() confirm_calls = confirm_calls + 1; return 1 end
+  local ok = require('filess').close()
+  util.confirm = old_confirm
+  check(ok ~= false and confirm_calls == 0,
+    'closing after clearing pending does not ask about pending changes')
 end
 
 -- Copy targets stay separate from source renames ------------------------------
@@ -1069,24 +1072,11 @@ do
   check(copy_action ~= nil and util.norm(copy_action.to) == util.norm(root .. '/dst/a.txt'),
     'copy target path is preserved')
 
-  local copy_row
-  for index, line in ipairs(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false)) do
-    if line:match('^CP%s') then copy_row = index end
-  end
-  vim.api.nvim_set_current_win(ex.status.win)
-  vim.api.nvim_win_set_cursor(ex.status.win, { copy_row + 1, 0 })
-  status.undo_pending(ex)
-
   local dst = ex.views[root .. '/dst']
-  check(not vim.tbl_contains(vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false), 'a.txt'),
-    'undo copy removes the copied target')
+  check(vim.tbl_contains(vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false), 'a.txt'),
+    'copied target stays visible')
   check(vim.api.nvim_buf_get_lines(view.buf, a_lnum - 1, a_lnum, false)[1] == 'A.txt',
-    'undo copy keeps the source rename')
-  local has_copy_after = false
-  for _, action in ipairs(require('filess.sync').compute(ex)) do
-    if action.action == 'copy' then has_copy_after = true end
-  end
-  check(not has_copy_after, 'undo copy clears the pending copy action')
+    'source rename stays visible')
   close(ex)
 end
 
@@ -1132,14 +1122,12 @@ do
   select_name(ex, 'a.txt')
   clipboard.copy(ex)
   check(#clipboard.get_entries(ex) == 1, 'first copy is recorded')
-  check(ex.status.win ~= nil, 'status window opens when the clipboard becomes non-empty')
 
   select_name(ex, 'b.txt')
   clipboard.copy(ex)
   local entries = clipboard.get_entries(ex)
   check(#entries == 1 and entries[1].name == 'b.txt',
     'non-incremental copy replaces the previous entry')
-  check(ex.status.win ~= nil, 'replacement keeps the status window open')
 
   clipboard.toggle_incremental(ex)
   check(ex.clipboard.incremental == true, 'toggle enables incremental mode')
@@ -1152,20 +1140,16 @@ do
   check(ex.clipboard.incremental == false, 'toggle disables incremental mode')
   check(#entries == 1 and entries[1].name == 'a.txt',
     'disabling keeps only the latest batch')
-  check(ex.status.win ~= nil, 'status window stays open while non-empty')
 
   check(clipboard.remove_entry(ex, 1) == true, 'removing the last entry succeeds')
   check(#clipboard.get_entries(ex) == 0, 'removing the last entry empties the clipboard')
-  check(ex.status.win == nil, 'removing the last entry closes the status window')
 
   select_name(ex, 'a.txt')
   clipboard.copy(ex)
-  check(ex.status.win ~= nil, 'copying again reopens the status window')
   clipboard.clear_all(ex)
   check(#clipboard.get_entries(ex) == 0, '- clears every entry')
-  check(ex.status.win == nil, 'clearing the clipboard closes the status window')
   clipboard.clear_all(ex)
-  check(ex.status.win == nil, 'clearing an empty clipboard is harmless')
+  check(#clipboard.get_entries(ex) == 0, 'clearing an empty clipboard is harmless')
   close(ex)
 end
 
@@ -1198,18 +1182,19 @@ do
     'single mode replaces the visible clipboard entry')
   check(#ex.clipboard.pending_cuts == 1, 'the detached cut remains pending')
   check(has_delete(), 'replacing the clipboard keeps the pending delete')
-  local status_text = table.concat(vim.api.nvim_buf_get_lines(ex.status.buf, 0, -1, false), '\n')
-  check(status_text:find('^DEL%s') ~= nil or status_text:find('\nDEL ') ~= nil,
-    'the pending delete stays listed in the status window')
+  show_status(ex)
+  local text = status_text(ex)
+  check(text:find('D ', 1, true) ~= nil, 'the pending delete stays listed in the status hover')
 
   clipboard.clear_all(ex)
   check(#clipboard.get_entries(ex) == 0, 'clear removes the visible clipboard entries')
   check(#ex.clipboard.pending_cuts == 1, 'clear keeps the detached pending cut')
   check(has_delete(), 'clear does not cancel the pending delete')
-  check(ex.status.win ~= nil, 'the status window stays open for the pending change')
+  show_status(ex)
+  check(status.get_hover() ~= nil, 'the status hover still shows the pending change')
   check(clipboard.cancel_cut(ex, root .. '/a.txt') == true, 'the retained pending cut can be cancelled')
   check(not has_delete(), 'cancelling the retained cut clears the pending delete')
-  check(ex.status.win == nil, 'the status window closes when nothing remains')
+  status.close(ex)
   close(ex)
 end
 
@@ -1234,7 +1219,7 @@ do
   require('filess.clipboard').reconcile(ex)
   check(#require('filess.clipboard').get_entries(ex) == 1, 'cut entry stays tracked')
   check(entry.pasted == false, 'cut becomes pending again when target disappears')
-  check(line_of(src, 'a.txt') ~= nil, 'source line was never removed')
+  check(line_of(src, 'a.txt') == nil, 'cut source stays hidden')
   close(ex)
 end
 
@@ -1262,7 +1247,7 @@ do
   end
   check(require('filess.clipboard').remove_entry(ex, cut_index) == true, 'remove renamed cut from clipboard')
   check(line_of(dst, 'b.txt') ~= nil, 'renamed target line stays after clipboard removal')
-  check(line_of(ex.views[ex.anchor], 'a.txt') ~= nil, 'source line stays after clipboard removal')
+  check(line_of(ex.views[ex.anchor], 'a.txt') == nil, 'cut source stays hidden after clipboard removal')
   local has_move = false
   for _, action in ipairs(require('filess.sync').compute(ex)) do
     if action.action == 'move' and util.norm(action.to) == util.norm(root .. '/src/dst/b.txt') then
@@ -1273,6 +1258,7 @@ do
   check(require('filess.clipboard').cancel_cut(ex, root .. '/src/a.txt') == true,
     'renamed pending move can be cancelled explicitly')
   check(line_of(dst, 'b.txt') == nil, 'cancelling the renamed move removes the target')
+  check(line_of(ex.views[ex.anchor], 'a.txt') ~= nil, 'cancelling restores the hidden source')
   close(ex)
 end
 
@@ -1342,11 +1328,7 @@ do
   require('filess.clipboard').cut(ex)
   check(#require('filess.clipboard').get_entries(ex) == 1, 'cut is pending')
   check(util.exists(root .. '/b.txt'), 'cut file stays on disk before sync')
-  local cut_marks = 0
-  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(view.buf, -1, 0, -1, { details = true })) do
-    if mark[4].line_hl_group == 'FilessStatusDelete' then cut_marks = cut_marks + 1 end
-  end
-  check(cut_marks == 1, 'cut line has a visual marker')
+  check(line_of(view, 'b.txt') == nil, 'cut line is hidden before sync')
   local ok, calls = sync_with_answer(1, ex)
   check(ok == true and calls == 1, 'unpasted cut asks for delete confirmation')
   check(not util.exists(root .. '/b.txt'), 'unpasted cut deletes the file at sync')
@@ -1483,12 +1465,7 @@ do
   require('filess.explorer').update_preview(ex)
   check(ex.preview.path == util.norm(root .. '/sub'), 'preview opens the pending source directory')
   local preview_lines = vim.api.nvim_buf_get_lines(ex.preview.buf, 0, -1, false)
-  check(vim.tbl_contains(preview_lines, 'b.txt'), 'preview shows the cut source entry')
-  local cut_hl = 0
-  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(ex.preview.buf, -1, 0, -1, { details = true })) do
-    if mark[4].line_hl_group == 'FilessStatusDelete' then cut_hl = cut_hl + 1 end
-  end
-  check(cut_hl == 1, 'preview highlights the cut entry')
+  check(not vim.tbl_contains(preview_lines, 'b.txt'), 'preview hides the cut source entry')
 
   -- Paste into dst, then preview dst and check the pending target line.
   local dst_lnum = line_of(root_view, 'dst')
@@ -1501,11 +1478,6 @@ do
   check(ex.preview.path == util.norm(root .. '/dst'), 'preview opens the pending target directory')
   preview_lines = vim.api.nvim_buf_get_lines(ex.preview.buf, 0, -1, false)
   check(vim.tbl_contains(preview_lines, 'b.txt'), 'preview shows the pending pasted target')
-  cut_hl = 0
-  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(ex.preview.buf, -1, 0, -1, { details = true })) do
-    if mark[4].line_hl_group == 'FilessPendingTarget' then cut_hl = cut_hl + 1 end
-  end
-  check(cut_hl == 1, 'preview highlights the pending target')
   close(ex)
 end
 

@@ -165,8 +165,6 @@ M.on_edit = function(explorer, view)
     require('filess.explorer').update_window_titles(explorer)
     require('filess.explorer').update_window_heights(explorer, view.path)
   end
-  local ok_status, status = pcall(require, 'filess.status')
-  if ok_status then status.on_edit(explorer) end
 end
 
 M.ensure = function(explorer, path)
@@ -261,19 +259,26 @@ M.insert_line = function(explorer, view, line, is_dir, path_id)
   if not is_valid_buf(view.buf) then return nil end
   local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
   local name = line
-  local target = #lines + 1
-  for i, candidate in ipairs(lines) do
-    local c_meta = view.meta[i]
-    local c_is_dir = c_meta and c_meta.is_dir or util.ends_with_slash(candidate)
-    if is_dir and not c_is_dir then
-      target = i; break
-    elseif not is_dir and c_is_dir then
-      -- Directories sort first; keep looking.
-    elseif candidate:lower() > name:lower() then
-      target = i; break
+  local target
+  if #lines == 0 or (#lines == 1 and util.trim(lines[1]) == '') then
+    -- Replace the empty-directory placeholder instead of leaving a blank row.
+    target = 1
+    vim.api.nvim_buf_set_lines(view.buf, 0, -1, false, { line })
+  else
+    target = #lines + 1
+    for i, candidate in ipairs(lines) do
+      local c_meta = view.meta[i]
+      local c_is_dir = c_meta and c_meta.is_dir or util.ends_with_slash(candidate)
+      if is_dir and not c_is_dir then
+        target = i; break
+      elseif not is_dir and c_is_dir then
+        -- Directories sort first; keep looking.
+      elseif candidate:lower() > name:lower() then
+        target = i; break
+      end
     end
+    vim.api.nvim_buf_set_lines(view.buf, target - 1, target - 1, false, { line })
   end
-  vim.api.nvim_buf_set_lines(view.buf, target - 1, target - 1, false, { line })
   if path_id ~= nil then line_index.attach(view.buf, target, path_id) end
   view.edited = true
   M.refresh_meta(explorer, view)

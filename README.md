@@ -2,7 +2,7 @@
 
 A Neovim file explorer with mini.files-style columns, editable directory
 buffers, gutter icons, mouse support, an incremental cut/copy clipboard, and a
-status window for clipboard and pending changes.
+`K` status hover for clipboard and pending changes.
 
 This is an independent plugin inspired by mini.files (MIT; see `NOTICE`).
 
@@ -77,7 +77,8 @@ require('filess').setup({
     paste = 'p',
     toggle_incremental = '+',
     clear_clipboard = '-',
-    undo_pending = '_',
+    clear_pending = '_',
+    status = 'K',
     clear_selection = '<Esc>',
   },
 })
@@ -105,7 +106,7 @@ require('filess').refresh()
 require('filess').get_state()
 ```
 
-`:FilessStatus` and `filess.status()` toggle the status window. Opening a file
+`:FilessStatus` and `filess.status()` show the status hover. Opening a file
 path selects that file in its parent directory.
 
 ## Buffer editing
@@ -130,39 +131,34 @@ Press `=` to synchronize. Only deletions ask for confirmation by default
 overwritten. Deletions are permanent unless `permanent_delete = false`, which
 moves entries to `stdpath('data')/filess/trash`.
 
-## Clipboard and status window
+## Clipboard and status hover
 
-`dd` marks the current line as cut without removing it; `yy` copies it. Both
-stay visible with a highlight and are tracked in the status window. `p` pastes
-all available entries into the focused directory.
+`dd` cuts the current entry and removes it from the explorer immediately, so
+the visible directory matches the post-sync state. `yy` copies it without
+removing the source. `p` pastes available entries into the focused directory.
 
-The status window also lists pending file changes: creates, renames, moves,
-copies, and deletes that will run on `=`. Pending changes use the aligned
-prefixes `NEW`, `RE`, `CP`, `MV`, and `DEL`.
+`K` opens a transient, non-focusable hover listing the clipboard and pending
+changes. The hover closes on cursor movement; it does not auto-open and is not
+a persistent window. `:FilessStatus`/`filess.status()` show the same hover.
 
+Pending changes use the short prefixes `N` (new), `R` (rename), `C` (copy),
+`M` (move), and `D` (delete). Two-path actions use a second line.
+
+- Clipboard entries are shown without `cut`/`copy` text prefixes. Their
+  highlight identifies them; pending actions have no status highlight.
+- Pending actions and clipboard entries show file icons.
 - `+` toggles incremental mode (default off). On: entries accumulate across
   directories. Off: each cut/copy replaces the previous batch.
 - `-` clears the clipboard entries. Pending file changes stay until they are
-  reverted or synchronized.
-- `_` reverts the pending change under the cursor, in the explorer or the
-  status window.
-- The window opens automatically for clipboard entries and pending edits.
-  Closing it with `q`/`<Esc>` keeps it hidden until the next clipboard change
-  or `:FilessStatus`.
-- Clicking a clipboard entry removes it; clicking a pending change reverts it.
-  Removing a cut from the clipboard only forgets the clipboard item; its
-  pending move or delete remains.
-- In the window: `d` removes the clipboard entry or reverts the pending change
-  under the cursor, `D` clears with confirmation, `q` or `<Esc>` closes it.
-- Pending changes with two paths use two lines.
-- In the explorer, copy/move targets link to `Added`; copy sources link to
-  `MoreMsg`, and move sources link to `Comment`. A cut which will be deleted
-  uses the delete highlight. The `CP` and `MV` status lines link to `MoreMsg`
-  and `Special`. All pending highlights are links to built-in groups.
+  cleared or synchronized.
+- `_` clears all pending changes: buffer edits are discarded, cut sources are
+  restored, and pasted copy/move targets are removed. Copy-only clipboard
+  entries remain reusable.
+- Removing a cut from the clipboard only forgets the clipboard item; its pending
+  move or delete remains. Use `_` to clear all pending changes.
 - Paths are relative to the project root (Git root, otherwise the working
-  directory); paths outside stay absolute. Long paths are left-truncated with
-  `…`, unless `wrap` is enabled in the status window.
-- The window uses `windows.width_status` and `windows.border`.
+  directory); paths outside stay absolute. Long paths wrap in the hover.
+- The hover uses `windows.width_status` and `windows.border`.
 
 `=` after pasting cut entries performs moves; unpasted cuts become deletions.
 Source files stay on disk until synchronization. The clipboard is session-scoped.

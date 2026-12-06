@@ -38,7 +38,8 @@ M.defaults = {
     paste = 'p',
     toggle_incremental = '+',
     clear_clipboard = '-',
-    undo_pending = '_',
+    clear_pending = '_',
+    status = 'K',
     clear_selection = '<Esc>',
   },
 }
