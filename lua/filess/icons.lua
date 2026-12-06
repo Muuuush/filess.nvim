@@ -82,6 +82,4 @@ M.new = function()
   return fallback.new, fallback_hl.new
 end
 
-M.fallback = fallback
-
 return M

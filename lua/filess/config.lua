@@ -44,13 +44,8 @@ M.defaults = {
   },
 }
 
-local function merge(base, extra)
-  if extra == nil then return base end
-  return vim.tbl_deep_extend('force', base, extra)
-end
-
 M.normalize = function(opts)
-  local config = merge(vim.deepcopy(M.defaults), opts or {})
+  local config = vim.tbl_deep_extend('force', vim.deepcopy(M.defaults), opts or {})
   if type(config.windows.max_number) ~= 'number' then config.windows.max_number = math.huge end
   if config.windows.max_number < 1 then config.windows.max_number = 1 end
   config.windows.width_focus = math.max(8, config.windows.width_focus)

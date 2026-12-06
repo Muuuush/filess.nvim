@@ -30,12 +30,6 @@ M.get = function(id)
   return id_to_path[id]
 end
 
-M.get_id = function(path)
-  path = normalized(path)
-  if path == nil then return nil end
-  return path_to_id[path]
-end
-
 -- Rebase a moved/renamed directory subtree. This is stricter than mini.files'
 -- path-index handling and keeps clipboard entries pointing at valid paths even
 -- when an ancestor directory is moved.

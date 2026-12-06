@@ -147,6 +147,4 @@ M.move = function(from, to)
   return true
 end
 
-M.rename = M.move
-
 return M

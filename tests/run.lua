@@ -907,7 +907,7 @@ do
   check(status.get_hover() == nil, 'status hover closes on demand')
   vim.api.nvim_buf_set_text(view.buf, 0, 0, 0, 1, { 'A' })
   require('filess.view').refresh_meta(ex, view)
-  status.on_edit(ex)
+  status.refresh(ex)
   check(status.get_hover() == nil, 'edits do not reopen a closed status hover')
   show_status(ex)
   check(status.get_hover() ~= nil, 'K can reopen the status hover')
@@ -1136,7 +1136,6 @@ do
   vim.fn.mkdir(root .. '/dst', 'p')
   local ex = open(root)
   local clipboard = require('filess.clipboard')
-  local status = require('filess.status')
 
   select_name(ex, 'a.txt')
   clipboard.copy(ex)
@@ -1148,7 +1147,6 @@ do
   local a_lnum = line_of(view, 'a.txt')
   vim.api.nvim_buf_set_text(view.buf, a_lnum - 1, 0, a_lnum - 1, 1, { 'A' })
   require('filess.view').refresh_meta(ex, view)
-  status.on_edit(ex)
 
   local actions = require('filess.sync').compute(ex)
   local copy_action, has_rename = nil, false
@@ -1187,7 +1185,6 @@ do
   local a_lnum = line_of(view, 'a.txt')
   vim.api.nvim_buf_set_text(view.buf, a_lnum - 1, 0, a_lnum - 1, 1, { 'A' })
   require('filess.view').refresh_meta(ex, view)
-  require('filess.status').on_edit(ex)
 
   local ok = sync_with_answer(1, ex)
   check(ok == true, 'copy and rename sync applied')

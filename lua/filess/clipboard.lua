@@ -586,16 +586,6 @@ M.clear_all = function(explorer)
   return true
 end
 
-M.clear = function(explorer)
-  explorer = explorer or state.active()
-  if explorer == nil then return end
-  local clipboard = ensure(explorer)
-  if #clipboard.entries == 0 then return end
-  local choice = util.confirm('Clear filess clipboard?', '&Yes\n&No', 2)
-  if choice ~= 1 then return end
-  M.clear_all(explorer)
-end
-
 M.toggle_incremental = function(explorer)
   explorer = explorer or state.active()
   if explorer == nil then return end
@@ -616,7 +606,7 @@ M.get_entries = function(explorer)
   return ensure(explorer).entries
 end
 
-M.prune_copy_targets = function(explorer)
+local function prune_copy_targets(explorer)
   local clipboard = ensure(explorer)
   for instance, target in pairs(clipboard.copy_targets) do
     local view = target.view
@@ -632,7 +622,7 @@ end
 
 M.get_copy_targets = function(explorer)
   if explorer == nil then return {} end
-  return M.prune_copy_targets(explorer)
+  return prune_copy_targets(explorer)
 end
 
 return M

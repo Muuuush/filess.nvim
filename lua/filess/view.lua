@@ -160,10 +160,10 @@ M.on_edit = function(explorer, view)
   view.edited = true
   M.refresh_meta(explorer, view)
   M.decorate(explorer, view)
-  local ok = pcall(require, 'filess.explorer')
+  local ok, explorer_mod = pcall(require, 'filess.explorer')
   if ok then
-    require('filess.explorer').update_window_titles(explorer)
-    require('filess.explorer').update_window_heights(explorer, view.path)
+    explorer_mod.update_window_titles(explorer)
+    explorer_mod.update_window_heights(explorer, view.path)
   end
 end
 
@@ -232,12 +232,6 @@ M.ensure = function(explorer, path)
   return view
 end
 
-M.get_entry = function(buf, lnum)
-  local data = state.view(buf)
-  if data == nil or data.view.meta == nil then return nil end
-  return data.view.meta[lnum]
-end
-
 M.entry_at_cursor = function(explorer)
   local view = explorer and explorer.views[explorer.branch[explorer.depth_focus]]
   if view == nil or not is_valid_buf(view.buf) then return nil end
@@ -301,11 +295,6 @@ M.delete_lines = function(explorer, view, lnums)
   M.decorate(explorer, view)
   require('filess.explorer').update_window_titles(explorer)
   require('filess.explorer').update_window_heights(explorer, view.path)
-end
-
-M.mark_synced = function(explorer, view)
-  view.edited = false
-  sync_tick(view)
 end
 
 M.cleanup = function(explorer)

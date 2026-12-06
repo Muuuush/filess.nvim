@@ -15,8 +15,6 @@ local function ensure(explorer)
   return explorer.selection
 end
 
-M.refresh = refresh
-
 M.clear = function(explorer)
   if explorer == nil then return end
   local selection = ensure(explorer)

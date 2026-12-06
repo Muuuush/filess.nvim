@@ -337,10 +337,6 @@ M.update_preview = function(explorer)
     'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle,SignColumn:FilessSignColumn'
 end
 
-local function ensure_preview_window(explorer)
-  M.update_preview(explorer)
-end
-
 M.update_window_titles = function(explorer)
   explorer = get_explorer(explorer)
   if explorer == nil then return end
@@ -355,11 +351,6 @@ M.update_window_titles = function(explorer)
   end
 end
 
-local function ensure_view(explorer, path)
-  local view = view_mod.ensure(explorer, path)
-  return view
-end
-
 M.ensure_windows = function(explorer, opts)
   explorer = get_explorer(explorer)
   if explorer == nil or explorer.closing then return end
@@ -368,7 +359,6 @@ M.ensure_windows = function(explorer, opts)
   if not (opts ~= nil and opts.skip_sync) then
     for depth = 1, #explorer.branch - 1 do M.sync_cursor_and_branch(explorer, depth) end
   end
-  if #explorer.branch == 0 then return end
 
   local tabline, max_height = window_height()
   local depth_focus = focused_depth(explorer)
@@ -395,7 +385,7 @@ M.ensure_windows = function(explorer, opts)
   local wanted = {}
   for depth = from, to do
     local path = explorer.branch[depth]
-    local view = ensure_view(explorer, path)
+    local view = view_mod.ensure(explorer, path)
     local width = depth == depth_focus and focus_w or nofocus_w
     wanted[depth] = { view = view, width = width, col = col }
     col = col + width + border
@@ -435,7 +425,7 @@ M.ensure_windows = function(explorer, opts)
   end
 
   M.update_window_titles(explorer)
-  ensure_preview_window(explorer)
+  M.update_preview(explorer)
 end
 
 M.update_window_heights = function(explorer, changed_path)
@@ -517,10 +507,6 @@ M.current_view = function(explorer)
   explorer = get_explorer(explorer)
   if explorer == nil then return nil end
   return explorer.views[explorer.branch[explorer.depth_focus]]
-end
-
-M.current_entry = function(explorer)
-  return view_mod.entry_at_cursor(get_explorer(explorer))
 end
 
 local function ensure_target_window(explorer)
@@ -664,28 +650,24 @@ M.reset = function(explorer)
   M.update_window_titles(explorer)
 end
 
-M.set_branch = function(paths, opts)
-  local explorer = get_explorer()
-  if explorer == nil then return end
-  opts = opts or {}
-  local branch = {}
-  for _, path in ipairs(paths) do
-    path = util.norm(path)
-    if path ~= nil and util.is_dir(path) then table.insert(branch, path) end
-  end
-  if #branch == 0 then return end
-  explorer.branch = branch
-  explorer.depth_focus = clamp(opts.depth_focus or #branch, 1, #branch)
-  M.ensure_windows(explorer)
-  M.refresh_decorations(explorer)
-  focus_window(explorer)
-  M.update_preview(explorer)
-end
-
 local function rebase_path(path, from, to)
   if path == from then return to end
   if util.is_under(from, path) then return to .. path:sub(#from + 1) end
   return path
+end
+
+local function trim_invalid_branch(explorer)
+  local last_valid = 0
+  for depth, path in ipairs(explorer.branch) do
+    local valid = util.is_dir(path)
+    if valid and depth > 1 then valid = util.parent(path) == explorer.branch[depth - 1] end
+    if not valid then break end
+    last_valid = depth
+  end
+  if last_valid == 0 then return false end
+  for index = #explorer.branch, last_valid + 1, -1 do explorer.branch[index] = nil end
+  explorer.depth_focus = clamp(explorer.depth_focus, 1, #explorer.branch)
+  return true
 end
 
 M.rebase = function(explorer, from, to)
@@ -721,19 +703,11 @@ M.after_sync = function(explorer, actions, results)
     end
   end
 
-  local last_valid = 0
-  for depth, path in ipairs(explorer.branch) do
-    local valid = util.is_dir(path)
-    if valid and depth > 1 then valid = util.parent(path) == explorer.branch[depth - 1] end
-    if valid then last_valid = depth else break end
-  end
-  if last_valid == 0 then
+  if not trim_invalid_branch(explorer) then
     util.notify('Anchor directory no longer exists', vim.log.levels.WARN)
     M.close({ force = true })
     return
   end
-  for index = #explorer.branch, last_valid + 1, -1 do explorer.branch[index] = nil end
-  explorer.depth_focus = clamp(explorer.depth_focus, 1, #explorer.branch)
 
   for path, view in pairs(explorer.views) do
     if not util.is_dir(path) then
@@ -772,19 +746,11 @@ M.refresh = function(explorer, opts)
       explorer.views[path] = nil
     end
   end
-  local last_valid = 0
-  for depth, path in ipairs(explorer.branch) do
-    local valid = util.is_dir(path)
-    if valid and depth > 1 then valid = util.parent(path) == explorer.branch[depth - 1] end
-    if valid then last_valid = depth else break end
-  end
-  if last_valid == 0 then
+  if not trim_invalid_branch(explorer) then
     util.notify('Anchor directory no longer exists', vim.log.levels.WARN)
     M.close({ tabpage = explorer.tabpage, force = true })
     return
   end
-  for index = #explorer.branch, last_valid + 1, -1 do explorer.branch[index] = nil end
-  explorer.depth_focus = clamp(explorer.depth_focus, 1, #explorer.branch)
 
   if explorer.preview ~= nil then explorer.preview.path = nil end
   local ok_clipboard, clipboard = pcall(require, 'filess.clipboard')
@@ -984,10 +950,6 @@ M.open = function(path, opts)
   return explorer
 end
 
-M.get_explorer = function()
-  return state.active()
-end
-
 M.get_state = function(explorer)
   explorer = get_explorer(explorer)
   if explorer == nil then return nil end
@@ -1002,14 +964,6 @@ M.get_state = function(explorer)
     target_window = explorer.target_window,
     windows = windows,
   }
-end
-
-M.get_fs_entry = function(buf, lnum)
-  buf = buf or vim.api.nvim_get_current_buf()
-  lnum = lnum or vim.api.nvim_win_get_cursor(0)[1]
-  local meta = view_mod.get_entry(buf, lnum)
-  if meta == nil then return nil end
-  return { fs_type = meta.is_dir and 'directory' or 'file', name = meta.name, path = meta.path }
 end
 
 return M

@@ -195,10 +195,6 @@ M.update_popup_menu = function()
   end
 end
 
-M.restore_popup_menu = function()
-  apply_default_menu()
-end
-
 local function ensure_selection(explorer, meta)
   local ok, selection = pcall(require, 'filess.selection')
   if not ok then return end

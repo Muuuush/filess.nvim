@@ -79,8 +79,7 @@ M.click = function(_, clicks, button, mods)
   if button == 'r' then return end
 
   if clicks >= 2 then
-    local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
-    if ok_explorer then explorer_mod.go_in() end
+    if ok then explorer_mod.go_in() end
     return
   end
 

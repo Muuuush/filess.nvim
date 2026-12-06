@@ -3,6 +3,8 @@ local util = require('filess.util')
 local path_index = require('filess.path_index')
 local fs = require('filess.fs')
 local lsp = require('filess.lsp')
+local view_mod = require('filess.view')
+local clipboard_mod = require('filess.clipboard')
 
 local M = {}
 
@@ -19,20 +21,12 @@ end
 M.compute = function(explorer)
   if explorer == nil then return {} end
 
-  local ok_view, view_mod = pcall(require, 'filess.view')
   local create_list, raw_copy, delete_map = {}, {}, {}
   local seen_create, seen_copy = {}, {}
   local cut_source_dirs = {}
   local copy_target_actions = {}
-
-  local ok_clipboard, clipboard_mod = pcall(require, 'filess.clipboard')
-  local copy_targets, cut_entries = {}, {}
-  if ok_clipboard and clipboard_mod.get_copy_targets ~= nil then
-    copy_targets = clipboard_mod.get_copy_targets(explorer)
-  end
-  if ok_clipboard and clipboard_mod.get_cut_entries ~= nil then
-    cut_entries = clipboard_mod.get_cut_entries(explorer)
-  end
+  local copy_targets = clipboard_mod.get_copy_targets(explorer)
+  local cut_entries = clipboard_mod.get_cut_entries(explorer)
 
   -- Cuts remove the source line from its buffer but keep the entry pending.
   -- At sync a cut source behaves as removed, so a pasted target turns into a
@@ -49,7 +43,7 @@ M.compute = function(explorer)
 
   for dir_path, view in pairs(explorer.views) do
     if view.error == nil and view_mod_is_valid(view) then
-      if ok_view then view_mod.refresh_meta(explorer, view) end
+      view_mod.refresh_meta(explorer, view)
       local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
       local present = {}
       local norm_dir = util.norm(dir_path)
@@ -226,8 +220,6 @@ local function action_line(action, permanent)
     return string.format('%s %s%s', action_name, action.from, permanent and ' (permanent)' or ' (to trash)')
   elseif action.action == 'create' then
     return string.format('%s %s', action_name, action.to)
-  elseif action.action == 'copy' then
-    return string.format('COPY %s => %s', action.from, action.to)
   else
     return string.format('%s %s => %s', action_name, action.from, action.to)
   end
@@ -334,8 +326,7 @@ M.synchronize = function(explorer)
     return false
   end
 
-  local clipboard_ok, clipboard = pcall(require, 'filess.clipboard')
-  if clipboard_ok then clipboard.reconcile(explorer) end
+  clipboard_mod.reconcile(explorer)
 
   local actions = M.compute(explorer)
   if #actions == 0 then
@@ -349,9 +340,8 @@ M.synchronize = function(explorer)
     if action.action == 'delete' then has_delete = true; break end
   end
 
-  local should_confirm = explorer.opts.options.confirm_delete_only and has_delete
-    or not explorer.opts.options.confirm_delete_only
-  if should_confirm then
+  local confirm_delete_only = explorer.opts.options.confirm_delete_only
+  if not confirm_delete_only or has_delete then
     local choice = confirm_actions(explorer, actions)
     if choice == 2 then
       refresh_without_applying(explorer)
@@ -371,9 +361,9 @@ M.synchronize = function(explorer)
   local still_open = state.get_explorer(explorer.tabpage) == explorer
   if ok_explorer and still_open then explorer_mod.refresh(explorer, { force = true }) end
 
-  if still_open and clipboard_ok then
-    clipboard.reconcile(explorer)
-    clipboard.clear_cut(explorer)
+  if still_open then
+    clipboard_mod.reconcile(explorer)
+    clipboard_mod.clear_cut(explorer)
   end
 
   local ok_selection, selection = pcall(require, 'filess.selection')

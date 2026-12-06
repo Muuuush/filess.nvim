@@ -36,7 +36,7 @@ local prefix_width = 1
 
 local function action_prefix(action)
   local keyword = action_prefixes[action.action] or action.action:upper():sub(1, prefix_width)
-  return string.format('%-' .. prefix_width .. 's ', keyword)
+  return keyword .. ' '
 end
 
 local function action_lines(action, root)
@@ -215,11 +215,6 @@ M.get_hover = function()
   return hover.buf, hover.win
 end
 
-M.is_open = function()
-  local _, win = M.get_hover()
-  return win ~= nil
-end
-
 -- Internal hover opener modeled on vim.lsp.util.open_floating_preview, but
 -- sized from the editor instead of the source window. The result is a
 -- read-only, focusable float: K focuses it when already open, q/Esc closes it.
@@ -336,16 +331,14 @@ M.hover = function(explorer)
   explorer = explorer or state.active()
   if explorer == nil then return end
 
-  clipboard.reconcile(explorer)
-  local entries = clipboard.get_entries(explorer)
-  local actions = pending_actions(explorer)
-
   local existing_buf, existing_win = M.get_hover()
   if existing_win ~= nil then
     pcall(vim.api.nvim_set_current_win, existing_win)
     return existing_buf, existing_win
   end
-  return open_hover(explorer, entries, actions)
+
+  clipboard.reconcile(explorer)
+  return open_hover(explorer, clipboard.get_entries(explorer), pending_actions(explorer))
 end
 
 local function refresh_after_edit(explorer, view)
@@ -540,16 +533,6 @@ M.refresh = function(explorer)
   local _, win = M.get_hover()
   if win == nil then return end
   refresh_hover(explorer, vim.api.nvim_get_current_win() == win)
-end
-
-M.on_edit = function() end
-
-M.toggle = function(explorer)
-  if M.is_open() then
-    M.close()
-    return
-  end
-  return M.hover(explorer)
 end
 
 M.clear_pending = function(explorer)

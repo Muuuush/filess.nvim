@@ -92,7 +92,7 @@ local function on_lines(_, buf, _, first, last, new_last)
   rebuild_rows(buf)
 end
 
-M.ensure_attached = function(buf)
+local function ensure_attached(buf)
   if buf == nil or not vim.api.nvim_buf_is_valid(buf) or attached[buf] then return end
   attached[buf] = true
   instance_rows[buf] = instance_rows[buf] or {}
@@ -107,7 +107,7 @@ end
 
 M.attach = function(buf, lnum, path_id)
   if buf == nil or not vim.api.nvim_buf_is_valid(buf) or path_id == nil then return nil end
-  M.ensure_attached(buf)
+  ensure_attached(buf)
   return create_mark(buf, lnum, path_id)
 end
 
