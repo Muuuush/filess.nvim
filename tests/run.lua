@@ -912,6 +912,55 @@ do
   close(ex)
 end
 
+-- Status hover d removes clipboard/pending entries --------------------------
+section('status hover d')
+do
+  local root = new_root('statusd')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  local ex = open(root)
+  local status = require('filess.status')
+  local clipboard = require('filess.clipboard')
+  local view = ex.views[root]
+
+  select_name(ex, 'a.txt')
+  clipboard.copy(ex)
+  show_status(ex)
+  status.hover(ex)
+  local entry_row = next(ex.status.entry_rows)
+  vim.api.nvim_win_set_cursor(select(2, status.get_hover()), { entry_row, 0 })
+  vim.api.nvim_feedkeys('d', 'x', false)
+  vim.wait(20)
+  check(#clipboard.get_entries(ex) == 0, 'd removes the clipboard entry')
+  check(status.get_hover() == nil, 'd closes an empty status hover')
+
+  local b_lnum = line_of(view, 'b.txt')
+  vim.api.nvim_buf_set_text(view.buf, b_lnum - 1, 0, b_lnum - 1, 1, { 'B' })
+  require('filess.view').refresh_meta(ex, view)
+  show_status(ex)
+  status.hover(ex)
+  local action_row = next(ex.status.action_rows)
+  vim.api.nvim_win_set_cursor(select(2, status.get_hover()), { action_row, 0 })
+  vim.api.nvim_feedkeys('d', 'x', false)
+  vim.wait(20)
+  check(line_of(view, 'b.txt') ~= nil and line_of(view, 'B.txt') == nil,
+    'd reverts the pending rename')
+  check(status.get_hover() == nil, 'd closes the hover after the last pending change')
+
+  select_name(ex, 'a.txt')
+  clipboard.cut(ex)
+  check(line_of(view, 'a.txt') == nil, 'cut source hidden before d')
+  show_status(ex)
+  status.hover(ex)
+  local cut_row = next(ex.status.action_rows)
+  vim.api.nvim_win_set_cursor(select(2, status.get_hover()), { cut_row, 0 })
+  vim.api.nvim_feedkeys('d', 'x', false)
+  vim.wait(20)
+  check(line_of(view, 'a.txt') ~= nil, 'd cancels the pending cut and restores the source')
+  check(status.get_hover() == nil, 'd closes the hover after cancelling the cut')
+  close(ex)
+end
+
 -- Short pending prefixes ----------------------------------------------------
 section('pending prefixes and icons')
 do

@@ -2,10 +2,14 @@ local state = require('filess.state')
 local util = require('filess.util')
 local icons = require('filess.icons')
 local clipboard = require('filess.clipboard')
+local path_index = require('filess.path_index')
+local view_mod = require('filess.view')
+local line_index = require('filess.line_index')
 
 local M = {}
 
 local ns_status = vim.api.nvim_create_namespace('filess_status')
+local delete_at_cursor
 -- Status is a focusable hover buffer modeled on
 -- vim.lsp.util.open_floating_preview. It is sized from the editor rather than
 -- the source window; K focuses an open hover and q/Esc closes it.
@@ -288,6 +292,12 @@ local function open_hover(explorer, entries, actions)
   local function close() close_hover(explorer) end
   vim.keymap.set('n', 'q', close, { buffer = buf, silent = true, nowait = true, desc = 'filess: close status hover' })
   vim.keymap.set('n', '<Esc>', close, { buffer = buf, silent = true, nowait = true, desc = 'filess: close status hover' })
+  vim.keymap.set('n', 'd', function() delete_at_cursor(explorer) end, {
+    buffer = buf,
+    silent = true,
+    nowait = true,
+    desc = 'filess: delete clipboard or pending entry',
+  })
 
   local group = vim.api.nvim_create_augroup('FilessStatusHover', { clear = true })
   hover.group = group
@@ -341,6 +351,193 @@ M.hover = function(explorer)
     return existing_buf, existing_win
   end
   return open_hover(explorer, entries, actions)
+end
+
+local function refresh_after_edit(explorer, view)
+  if view ~= nil then
+    view.edited = true
+    view_mod.refresh_meta(explorer, view)
+    view_mod.decorate(explorer, view)
+  end
+  local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
+  if ok_explorer then
+    explorer_mod.update_window_titles(explorer)
+    if view ~= nil then explorer_mod.update_window_heights(explorer, view.path) end
+    explorer_mod.update_preview(explorer)
+  end
+end
+
+local function view_for_dir(explorer, dir)
+  local view = explorer.views[util.norm(dir)]
+  if view == nil or not vim.api.nvim_buf_is_valid(view.buf) then return nil end
+  view_mod.refresh_meta(explorer, view)
+  return view
+end
+
+local function undo_rename(explorer, action)
+  local view = view_for_dir(explorer, action.dir)
+  if view == nil then return false end
+
+  local path_id = path_index.add(action.from)
+  local lnum
+  for index, meta in ipairs(view.meta) do
+    if meta.path_id == path_id then
+      lnum = index
+      break
+    end
+  end
+  if lnum == nil then return false end
+
+  local original = util.relative_path(action.from, view.path)
+  if original == nil then return false end
+  local current = vim.api.nvim_buf_get_lines(view.buf, lnum - 1, lnum, false)[1]
+  if util.norm(current) == util.norm(original) then return false end
+  if util.ends_with_slash(current) or util.ends_with_slash(action.to or '') then
+    original = original .. '/'
+  end
+
+  vim.api.nvim_buf_set_text(view.buf, lnum - 1, 0, lnum - 1, #current, { original })
+  refresh_after_edit(explorer, view)
+  return true
+end
+
+local function undo_create(explorer, action)
+  local view = view_for_dir(explorer, action.dir)
+  if view == nil then return false end
+
+  local target = util.norm(action.to)
+  for lnum, meta in ipairs(view.meta) do
+    if meta.path_id == nil and not meta.is_blank then
+      local full = util.join(action.dir, meta.name)
+      if util.ends_with_slash(meta.name) then full = full .. '/' end
+      if util.norm(full) == target then
+        view_mod.delete_lines(explorer, view, { lnum })
+        view_mod.decorate(explorer, view)
+        local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
+        if ok_explorer then explorer_mod.update_preview(explorer) end
+        return true
+      end
+    end
+  end
+  return false
+end
+
+local function undo_delete(explorer, action)
+  if clipboard.cancel_cut(explorer, action.from) then return true end
+
+  local view = view_for_dir(explorer, util.parent(action.from))
+  if view == nil then return false end
+
+  local is_dir = action.fs_type == 'directory' or util.type(action.from) == 'directory'
+  local name = util.base(action.from)
+  if is_dir then name = name .. '/' end
+  view_mod.insert_line(explorer, view, name, is_dir, path_index.add(action.from))
+  view_mod.decorate(explorer, view)
+  local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
+  if ok_explorer then explorer_mod.update_preview(explorer) end
+  return true
+end
+
+local function undo_copy(explorer, action)
+  local view = view_for_dir(explorer, action.dir)
+  if view == nil then return false end
+
+  if action.copy_instance ~= nil then
+    local lnum = line_index.get_instance(view.buf, action.copy_instance)
+    if lnum ~= nil then
+      view_mod.delete_lines(explorer, view, { lnum })
+      view_mod.decorate(explorer, view)
+      local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
+      if ok_explorer then explorer_mod.update_preview(explorer) end
+      return true
+    end
+  end
+
+  local source_id = path_index.add(action.from)
+  local target = util.norm(action.to)
+  local matches = {}
+  for lnum, meta in ipairs(view.meta) do
+    if meta.path_id == source_id then
+      local full = util.join(action.dir, meta.name)
+      if util.ends_with_slash(meta.name) then full = full .. '/' end
+      if util.norm(full) == target then table.insert(matches, lnum) end
+    end
+  end
+  if #matches == 0 then
+    for lnum, meta in ipairs(view.meta) do
+      if meta.path_id == source_id then table.insert(matches, lnum) end
+    end
+  end
+  if #matches == 0 then return false end
+
+  view_mod.delete_lines(explorer, view, { matches[#matches] })
+  view_mod.decorate(explorer, view)
+  local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
+  if ok_explorer then explorer_mod.update_preview(explorer) end
+  return true
+end
+
+local function undo_move(explorer, action)
+  if clipboard.cancel_cut(explorer, action.from) then return true end
+  return undo_rename(explorer, action)
+end
+
+local function undo_action(explorer, action)
+  if action == nil then return false end
+  local ok = false
+  if action.action == 'create' then
+    ok = undo_create(explorer, action)
+  elseif action.action == 'delete' then
+    ok = undo_delete(explorer, action)
+  elseif action.action == 'copy' then
+    ok = undo_copy(explorer, action)
+  elseif action.action == 'move' then
+    ok = undo_move(explorer, action)
+  elseif action.action == 'rename' then
+    ok = undo_rename(explorer, action)
+  end
+
+  if ok then
+    util.notify('filess: reverted ' .. tostring(action.action))
+  else
+    util.notify('filess: cannot revert this change', vim.log.levels.WARN)
+  end
+  return ok
+end
+
+local function activate_line(explorer, lnum)
+  local status = ensure(explorer)
+  local entry_index = status.entry_rows and status.entry_rows[lnum]
+  if entry_index ~= nil then
+    return clipboard.remove_entry(explorer, entry_index)
+  end
+
+  local action_index = status.action_rows and status.action_rows[lnum]
+  local action = action_index and status.actions and status.actions[action_index] or nil
+  if action ~= nil then return undo_action(explorer, action) end
+  return false
+end
+
+local function refresh_hover(explorer, focus)
+  close_hover(explorer)
+  local entries = clipboard.get_entries(explorer)
+  local actions = pending_actions(explorer)
+  if #entries == 0 and #actions == 0 then return end
+  local _, win = M.hover(explorer)
+  if focus and win ~= nil then pcall(vim.api.nvim_set_current_win, win) end
+end
+
+delete_at_cursor = function(explorer)
+  local status = ensure(explorer)
+  local _, win = M.get_hover()
+  if win == nil or status.buf == nil or vim.api.nvim_get_current_buf() ~= status.buf then return end
+  local lnum = vim.api.nvim_win_get_cursor(win)[1]
+  local was_focused = vim.api.nvim_get_current_win() == win
+  if not activate_line(explorer, lnum) then
+    util.notify('filess: nothing to delete or revert on this line', vim.log.levels.WARN)
+    return
+  end
+  refresh_hover(explorer, was_focused)
 end
 
 M.close = function(explorer)
