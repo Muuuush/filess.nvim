@@ -144,7 +144,8 @@ it. Press `K` again to focus it; `q`/`<Esc>` closes it. While unfocused, moving
 the cursor in the explorer closes it. It does not auto-open.
 
 In the focused hover, `d` removes the clipboard entry under the cursor or
-reverts the pending change under the cursor. `:FilessStatus`/`filess.status()` show the same hover.
+reverts the pending change under the cursor. Clearing clipboard or pending
+entries does not close the hover; an empty status can still be opened. `:FilessStatus`/`filess.status()` show the same hover.
 
 Pending changes use the short prefixes `N` (new), `R` (rename), `C` (copy),
 `M` (move), and `D` (delete). Two-path actions use a second line.

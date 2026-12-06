@@ -824,7 +824,12 @@ do
   local status = require('filess.status')
 
   status.hover(ex)
-  check(status.get_hover() == nil, 'status hover does not open with nothing to show')
+  check(status.get_hover() ~= nil, 'status hover opens with nothing to show')
+  local empty_text = status_text(ex)
+  check(empty_text:find('Clipboard (0)', 1, true) ~= nil
+    and empty_text:find('Pending changes (0)', 1, true) ~= nil,
+    'empty status hover shows both empty sections')
+  status.close(ex)
 
   local view = ex.views[root]
   local k_mapped = false
@@ -890,6 +895,7 @@ do
     'clipboard entries keep the clipboard highlight')
 
   require('filess.clipboard').clear_all(ex)
+  check(status.get_hover() ~= nil, 'clearing the clipboard keeps the hover open')
   show_status(ex)
   lines = vim.api.nvim_buf_get_lines(select(1, status.get_hover()), 0, -1, false)
   text = table.concat(lines, '\n')
@@ -932,7 +938,10 @@ do
   vim.api.nvim_feedkeys('d', 'x', false)
   vim.wait(20)
   check(#clipboard.get_entries(ex) == 0, 'd removes the clipboard entry')
-  check(status.get_hover() == nil, 'd closes an empty status hover')
+  check(status.get_hover() ~= nil, 'd keeps the empty status hover open')
+  check(status_text(ex):find('Clipboard (0)', 1, true) ~= nil,
+    'the empty clipboard section is refreshed')
+  status.close(ex)
 
   local b_lnum = line_of(view, 'b.txt')
   vim.api.nvim_buf_set_text(view.buf, b_lnum - 1, 0, b_lnum - 1, 1, { 'B' })
@@ -945,7 +954,10 @@ do
   vim.wait(20)
   check(line_of(view, 'b.txt') ~= nil and line_of(view, 'B.txt') == nil,
     'd reverts the pending rename')
-  check(status.get_hover() == nil, 'd closes the hover after the last pending change')
+  check(status.get_hover() ~= nil, 'd keeps the hover open after the last pending change')
+  check(status_text(ex):find('Pending changes (0)', 1, true) ~= nil,
+    'the empty pending section is refreshed')
+  status.close(ex)
 
   select_name(ex, 'a.txt')
   clipboard.cut(ex)
@@ -957,7 +969,8 @@ do
   vim.api.nvim_feedkeys('d', 'x', false)
   vim.wait(20)
   check(line_of(view, 'a.txt') ~= nil, 'd cancels the pending cut and restores the source')
-  check(status.get_hover() == nil, 'd closes the hover after cancelling the cut')
+  check(status.get_hover() ~= nil, 'd keeps the hover open after cancelling the cut')
+  status.close(ex)
   close(ex)
 end
 
@@ -1095,7 +1108,9 @@ do
   check(clear_mapping, '_ is mapped to clear pending changes')
 
   status.clear_pending(ex)
-  check(status.get_hover() == nil, 'clearing pending closes the status hover')
+  check(status.get_hover() ~= nil, 'clearing pending keeps the status hover open')
+  check(status_text(ex):find('Pending changes (0)', 1, true) ~= nil,
+    'clearing pending refreshes the empty pending section')
   check(#require('filess.sync').compute(ex) == 0, 'clearing pending removes every pending action')
   check(not vim.tbl_contains(vim.api.nvim_buf_get_lines(dst.buf, 0, -1, false), 'A.txt'),
     'clearing pending removes pasted copy targets')

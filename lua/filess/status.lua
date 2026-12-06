@@ -339,11 +339,6 @@ M.hover = function(explorer)
   clipboard.reconcile(explorer)
   local entries = clipboard.get_entries(explorer)
   local actions = pending_actions(explorer)
-  if #entries == 0 and #actions == 0 then
-    close_hover()
-    util.notify('filess: nothing to show', vim.log.levels.WARN)
-    return
-  end
 
   local existing_buf, existing_win = M.get_hover()
   if existing_win ~= nil then
@@ -520,9 +515,6 @@ end
 
 local function refresh_hover(explorer, focus)
   close_hover(explorer)
-  local entries = clipboard.get_entries(explorer)
-  local actions = pending_actions(explorer)
-  if #entries == 0 and #actions == 0 then return end
   local _, win = M.hover(explorer)
   if focus and win ~= nil then pcall(vim.api.nvim_set_current_win, win) end
 end
@@ -545,7 +537,9 @@ M.close = function(explorer)
 end
 
 M.refresh = function(explorer)
-  close_hover(explorer)
+  local _, win = M.get_hover()
+  if win == nil then return end
+  refresh_hover(explorer, vim.api.nvim_get_current_win() == win)
 end
 
 M.on_edit = function() end
@@ -571,7 +565,6 @@ M.clear_pending = function(explorer)
   clipboard.clear_pending(explorer)
   local ok_selection, selection = pcall(require, 'filess.selection')
   if ok_selection then selection.clear(explorer) end
-  M.close(explorer)
 
   if had_pending then
     util.notify('filess: pending changes cleared')
