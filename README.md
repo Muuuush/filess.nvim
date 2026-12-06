@@ -138,8 +138,8 @@ the visible directory matches the post-sync state. `yy` copies it without
 removing the source. `p` pastes available entries into the focused directory.
 
 `K` opens a transient, non-focusable hover listing the clipboard and pending
-changes. The hover closes on cursor movement; it does not auto-open and is not
-a persistent window. `:FilessStatus`/`filess.status()` show the same hover.
+changes. It uses Neovim's native `vim.lsp.util.open_floating_preview`, closes on
+cursor movement, does not auto-open, and is not a persistent window. `:FilessStatus`/`filess.status()` show the same hover.
 
 Pending changes use the short prefixes `N` (new), `R` (rename), `C` (copy),
 `M` (move), and `D` (delete). Two-path actions use a second line.

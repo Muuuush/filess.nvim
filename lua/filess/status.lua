@@ -6,9 +6,10 @@ local clipboard = require('filess.clipboard')
 local M = {}
 
 local ns_status = vim.api.nvim_create_namespace('filess_status')
--- Status is a transient, non-focusable hover buffer: it opens at the cursor
--- and closes on cursor movement instead of staying around as a window.
-local hover = { buf = nil, win = nil, group = nil, explorer = nil }
+-- Status is a transient, non-focusable hover buffer built with
+-- vim.lsp.util.open_floating_preview. It opens at the cursor and closes on
+-- cursor movement instead of staying around as a window.
+local hover = { buf = nil, win = nil, explorer = nil }
 
 local function ensure(explorer)
   explorer.status = explorer.status or {}
@@ -34,16 +35,12 @@ local function action_prefix(action)
   return string.format('%-' .. prefix_width .. 's ', keyword)
 end
 
-local function action_lines(action, root, text_width)
+local function action_lines(action, root)
   local prefix = action_prefix(action)
   local result = {}
 
   local function add_path(prefix_text, path)
     local shown = path and util.relative_path(path, root) or '?'
-    if text_width ~= nil then
-      local available = text_width - vim.fn.strdisplaywidth(prefix_text)
-      shown = util.truncate_left(shown, math.max(0, available))
-    end
     table.insert(result, prefix_text .. shown)
   end
 
@@ -66,7 +63,7 @@ local function pending_actions(explorer)
   return ok and actions or {}
 end
 
-local function build_content(explorer, text_width, entries, actions)
+local function build_content(explorer, entries, actions)
   entries = entries or clipboard.get_entries(explorer)
   actions = actions or pending_actions(explorer)
   local root = util.project_root()
@@ -82,16 +79,13 @@ local function build_content(explorer, text_width, entries, actions)
   add(string.format('Clipboard (%d) [%s]', #entries, mode), false)
   for index, entry in ipairs(entries) do
     local shown = entry.path and util.relative_path(entry.path, root) or '?'
-    if text_width ~= nil then
-      shown = util.truncate_left(shown, math.max(0, text_width))
-    end
     local row = add(shown, entry.op == 'cut' and 'FilessClipboardCut' or 'FilessClipboardCopy')
     entry_rows[row] = index
   end
 
   add(string.format('Pending changes (%d)', #actions), false)
   for index, action in ipairs(actions) do
-    local texts = action_lines(action, root, text_width)
+    local texts = action_lines(action, root)
     for line_index, text in ipairs(texts) do
       local row = add(text, false)
       action_rows[row] = index
@@ -165,9 +159,11 @@ local function apply_content(explorer, buf, content)
 end
 
 local function close_hover(explorer)
-  local win, buf, group, owner = hover.win, hover.buf, hover.group, hover.explorer
-  hover.win, hover.buf, hover.group, hover.explorer = nil, nil, nil, nil
-  if group ~= nil then pcall(vim.api.nvim_del_augroup_by_id, group) end
+  local win, buf, owner = hover.win, hover.buf, hover.explorer
+  hover.win, hover.buf, hover.explorer = nil, nil, nil
+  if win ~= nil then
+    pcall(vim.api.nvim_del_augroup_by_name, 'nvim.preview_window_' .. win)
+  end
   if win ~= nil and vim.api.nvim_win_is_valid(win) then
     pcall(vim.api.nvim_win_close, win, true)
   end
@@ -185,20 +181,15 @@ local function close_hover(explorer)
 end
 
 M.get_hover = function()
+  if hover.win ~= nil and not vim.api.nvim_win_is_valid(hover.win) then
+    close_hover()
+  end
   return hover.buf, hover.win
 end
 
 M.is_open = function()
-  return hover.win ~= nil and vim.api.nvim_win_is_valid(hover.win)
-end
-
-local function wrapped_height(lines, width)
-  local height = 0
-  for _, line in ipairs(lines) do
-    local line_width = vim.fn.strdisplaywidth(line)
-    height = height + math.max(1, math.ceil(math.max(1, line_width) / width))
-  end
-  return height
+  local _, win = M.get_hover()
+  return win ~= nil
 end
 
 M.hover = function(explorer)
@@ -218,78 +209,66 @@ M.hover = function(explorer)
   local show_icons = explorer.opts.content.icons ~= false and (#entries > 0 or #actions > 0)
   local max_width = math.max(1, vim.o.columns - 2)
   local width = math.max(1, math.min(status_width(explorer) + (show_icons and 2 or 0), max_width))
-  local text_width = math.max(1, width - (show_icons and 2 or 0))
-  local max_height = math.max(1, vim.o.lines - 4)
-  local content = build_content(explorer, nil, entries, actions)
-  local height = math.min(wrapped_height(content.lines, text_width), max_height)
+  local content = build_content(explorer, entries, actions)
 
-  local screenrow = vim.fn.screenrow()
-  local screencol = vim.fn.screencol()
-  if screenrow <= 0 then screenrow = math.max(1, math.floor(vim.o.lines / 2)) end
-  if screencol <= 0 then screencol = 1 end
+  -- open_floating_preview clamps to the space around the cursor. A short
+  -- explorer window cannot fit a border, so use the native hover borderless
+  -- there instead of failing the first attempt.
+  local border = explorer.opts.windows.border
+  local title = ' Status '
+  if border ~= 'none' and vim.fn.winheight(0) < 7 then
+    border = 'none'
+    title = nil
+  end
 
-  local below = vim.o.lines - screenrow - vim.o.cmdheight - 2
-  local above = screenrow - 2
-  local place_below = below >= height or below >= above
-  local row = place_below and screenrow or (screenrow - height - 1)
-  row = math.max(0, math.min(row, vim.o.lines - height - 2))
-  local col = math.max(0, math.min(screencol - 1, vim.o.columns - width - 2))
-
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].filetype = 'filess-status'
-  vim.bo[buf].bufhidden = 'wipe'
-  vim.bo[buf].swapfile = false
-  vim.bo[buf].modifiable = true
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, content.lines)
-
-  local ok_win, win = pcall(vim.api.nvim_open_win, buf, false, {
+  local opts = {
     relative = 'editor',
-    row = row,
-    col = col,
     width = width,
-    height = height,
-    style = 'minimal',
-    border = explorer.opts.windows.border,
-    title = { { ' Status ', 'FilessTitle' } },
-    title_pos = 'center',
+    max_width = width,
+    max_height = math.max(1, vim.o.lines - 4),
+    wrap = true,
+    wrap_at = width,
     focusable = false,
+    close_events = {
+      'CursorMoved',
+      'CursorMovedI',
+      'InsertCharPre',
+      'TextChanged',
+      'TextChangedI',
+      'BufLeave',
+      'WinLeave',
+      'VimResized',
+    },
+    border = border,
+    title = title,
+    title_pos = 'center',
     zindex = 50,
-  })
-  if not ok_win then
-    pcall(vim.api.nvim_buf_delete, buf, { force = true })
-    util.notify('filess: cannot open status hover: ' .. tostring(win), vim.log.levels.WARN)
+  }
+
+  local ok, buf, win = pcall(vim.lsp.util.open_floating_preview, content.lines, 'filess-status', opts)
+  if not ok and opts.border ~= 'none' then
+    -- A one-line explorer window has no room for a border. Keep the native
+    -- hover and retry borderless instead of managing a fallback float.
+    opts.border = 'none'
+    opts.title = nil
+    ok, buf, win = pcall(vim.lsp.util.open_floating_preview, content.lines, 'filess-status', opts)
+  end
+  if not ok or buf == nil or win == nil then
+    util.notify('filess: cannot open status hover: ' .. tostring(buf), vim.log.levels.WARN)
     return
   end
+
   hover.buf, hover.win, hover.explorer = buf, win, explorer
   local status = ensure(explorer)
   status.buf, status.win = buf, win
 
+  vim.bo[buf].filetype = 'filess-status'
   vim.wo[win].signcolumn = show_icons and 'yes:1' or 'no'
   vim.wo[win].statuscolumn = show_icons and '%s' or ''
   vim.wo[win].number = false
   vim.wo[win].relativenumber = false
-  vim.wo[win].wrap = true
-  vim.wo[win].linebreak = true
   vim.wo[win].winhighlight = 'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle,SignColumn:FilessSignColumn'
   apply_content(explorer, buf, content)
-  vim.bo[buf].modifiable = false
-
-  local group = vim.api.nvim_create_augroup('FilessStatusHover', { clear = true })
-  hover.group = group
-  vim.api.nvim_create_autocmd({
-    'CursorMoved',
-    'CursorMovedI',
-    'InsertCharPre',
-    'TextChanged',
-    'TextChangedI',
-    'BufLeave',
-    'WinLeave',
-    'VimResized',
-  }, {
-    group = group,
-    callback = function() close_hover(explorer) end,
-  })
-
   return buf, win
 end
 
