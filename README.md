@@ -137,9 +137,11 @@ moves entries to `stdpath('data')/filess/trash`.
 the visible directory matches the post-sync state. `yy` copies it without
 removing the source. `p` pastes available entries into the focused directory.
 
-`K` opens a transient, non-focusable hover listing the clipboard and pending
-changes. It uses Neovim's native `vim.lsp.util.open_floating_preview`, closes on
-cursor movement, does not auto-open, and is not a persistent window. `:FilessStatus`/`filess.status()` show the same hover.
+`K` opens a read-only, focusable status hover listing the clipboard and pending
+changes. It is drawn in front of the explorer columns and is sized from the
+editor rather than the source window, so a short explorer window does not limit
+it. Press `K` again to focus it; `q`/`<Esc>` closes it. While unfocused, moving
+the cursor in the explorer closes it. It does not auto-open. `:FilessStatus`/`filess.status()` show the same hover.
 
 Pending changes use the short prefixes `N` (new), `R` (rename), `C` (copy),
 `M` (move), and `D` (delete). Two-path actions use a second line.

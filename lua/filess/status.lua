@@ -6,10 +6,10 @@ local clipboard = require('filess.clipboard')
 local M = {}
 
 local ns_status = vim.api.nvim_create_namespace('filess_status')
--- Status is a transient, non-focusable hover buffer built with
--- vim.lsp.util.open_floating_preview. It opens at the cursor and closes on
--- cursor movement instead of staying around as a window.
-local hover = { buf = nil, win = nil, explorer = nil }
+-- Status is a focusable hover buffer modeled on
+-- vim.lsp.util.open_floating_preview. It is sized from the editor rather than
+-- the source window; K focuses an open hover and q/Esc closes it.
+local hover = { buf = nil, win = nil, group = nil, explorer = nil, prev_win = nil, source_buf = nil }
 
 local function ensure(explorer)
   explorer.status = explorer.status or {}
@@ -158,12 +158,33 @@ local function apply_content(explorer, buf, content)
   status.actions = content.actions
 end
 
-local function close_hover(explorer)
-  local win, buf, owner = hover.win, hover.buf, hover.explorer
-  hover.win, hover.buf, hover.explorer = nil, nil, nil
-  if win ~= nil then
-    pcall(vim.api.nvim_del_augroup_by_name, 'nvim.preview_window_' .. win)
+local function tabline_height()
+  if vim.o.showtabline == 2 then return 1 end
+  if vim.o.showtabline == 1 and #vim.api.nvim_list_tabpages() > 1 then return 1 end
+  return 0
+end
+
+local function editor_height()
+  local statusline = vim.o.laststatus > 0 and 1 or 0
+  return math.max(1, vim.o.lines - vim.o.cmdheight - tabline_height() - statusline)
+end
+
+local function wrapped_height(lines, width)
+  local height = 0
+  for _, line in ipairs(lines) do
+    local line_width = vim.fn.strdisplaywidth(line)
+    height = height + math.max(1, math.ceil(math.max(1, line_width) / width))
   end
+  return height
+end
+
+local function close_hover(explorer)
+  local win, buf, group = hover.win, hover.buf, hover.group
+  local owner, prev_win = hover.explorer, hover.prev_win
+  local was_focused = win ~= nil and vim.api.nvim_get_current_win() == win
+  hover.win, hover.buf, hover.group, hover.explorer = nil, nil, nil, nil
+  hover.prev_win, hover.source_buf = nil, nil
+  if group ~= nil then pcall(vim.api.nvim_del_augroup_by_id, group) end
   if win ~= nil and vim.api.nvim_win_is_valid(win) then
     pcall(vim.api.nvim_win_close, win, true)
   end
@@ -177,6 +198,9 @@ local function close_hover(explorer)
   if explorer ~= nil and explorer ~= owner and explorer.status ~= nil then
     explorer.status.buf, explorer.status.win = nil, nil
     explorer.status.entry_rows, explorer.status.action_rows, explorer.status.actions = nil, nil, nil
+  end
+  if was_focused and prev_win ~= nil and vim.api.nvim_win_is_valid(prev_win) then
+    pcall(vim.api.nvim_set_current_win, prev_win)
   end
 end
 
@@ -192,6 +216,112 @@ M.is_open = function()
   return win ~= nil
 end
 
+-- Internal hover opener modeled on vim.lsp.util.open_floating_preview, but
+-- sized from the editor instead of the source window. The result is a
+-- read-only, focusable float: K focuses it when already open, q/Esc closes it.
+local function open_hover(explorer, entries, actions)
+  local show_icons = explorer.opts.content.icons ~= false and (#entries > 0 or #actions > 0)
+  local border = explorer.opts.windows.border
+  local border_size = border == 'none' and 0 or 2
+  local width = math.max(1, math.min(status_width(explorer) + (show_icons and 2 or 0), vim.o.columns - border_size))
+  local text_width = math.max(1, width - (show_icons and 2 or 0))
+  local content = build_content(explorer, entries, actions)
+  local max_height = math.max(1, editor_height() - border_size)
+  local height = math.min(wrapped_height(content.lines, text_width), max_height)
+
+  local screen_row = vim.fn.screenrow()
+  local screen_col = vim.fn.screencol()
+  if screen_row <= 0 then screen_row = math.max(1, math.floor(editor_height() / 2)) end
+  if screen_col <= 0 then screen_col = 1 end
+  local below = editor_height() - screen_row
+  local above = screen_row - 1
+  local place_below = below >= height or below >= above
+  local row = place_below and screen_row or math.max(0, screen_row - height - border_size)
+  local statusline = vim.o.laststatus > 0 and 1 or 0
+  local max_row = vim.o.lines - vim.o.cmdheight - statusline - height - border_size
+  row = math.max(tabline_height(), math.min(row, max_row))
+  local col = math.max(0, math.min(screen_col - 1, vim.o.columns - width - border_size))
+
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].filetype = 'filess-status'
+  vim.bo[buf].bufhidden = 'wipe'
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, content.lines)
+
+  local ok_win, win = pcall(vim.api.nvim_open_win, buf, false, {
+    relative = 'editor',
+    row = row,
+    col = col,
+    width = width,
+    height = height,
+    style = 'minimal',
+    border = border,
+    title = { { ' Status ', 'FilessTitle' } },
+    title_pos = 'center',
+    zindex = 60,
+    focusable = true,
+  })
+  if not ok_win then
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    util.notify('filess: cannot open status hover: ' .. tostring(win), vim.log.levels.WARN)
+    return
+  end
+
+  hover.buf, hover.win, hover.explorer = buf, win, explorer
+  hover.prev_win = vim.api.nvim_get_current_win()
+  hover.source_buf = vim.api.nvim_get_current_buf()
+  local status = ensure(explorer)
+  status.buf, status.win = buf, win
+
+  vim.wo[win].signcolumn = show_icons and 'yes:1' or 'no'
+  vim.wo[win].statuscolumn = show_icons and '%s' or ''
+  vim.wo[win].number = false
+  vim.wo[win].relativenumber = false
+  vim.wo[win].wrap = true
+  vim.wo[win].linebreak = true
+  vim.wo[win].cursorline = true
+  vim.wo[win].winhighlight = 'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle,SignColumn:FilessSignColumn,CursorLine:FilessCursorLine,CursorLineSign:FilessCursorLineSign'
+  apply_content(explorer, buf, content)
+  vim.bo[buf].modifiable = false
+
+  local function close() close_hover(explorer) end
+  vim.keymap.set('n', 'q', close, { buffer = buf, silent = true, nowait = true, desc = 'filess: close status hover' })
+  vim.keymap.set('n', '<Esc>', close, { buffer = buf, silent = true, nowait = true, desc = 'filess: close status hover' })
+
+  local group = vim.api.nvim_create_augroup('FilessStatusHover', { clear = true })
+  hover.group = group
+  local function close_if_not_focused()
+    local target = hover.win
+    vim.schedule(function()
+      if target ~= nil and hover.win == target and vim.api.nvim_get_current_win() ~= target then
+        close_hover(explorer)
+      end
+    end)
+  end
+  vim.api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI', 'InsertCharPre', 'TextChanged', 'TextChangedI' }, {
+    group = group,
+    buffer = hover.source_buf,
+    callback = close_if_not_focused,
+  })
+  vim.api.nvim_create_autocmd('BufLeave', {
+    group = group,
+    buffer = hover.source_buf,
+    callback = close_if_not_focused,
+  })
+  vim.api.nvim_create_autocmd('BufLeave', {
+    group = group,
+    buffer = buf,
+    callback = close_if_not_focused,
+  })
+  vim.api.nvim_create_autocmd('VimResized', {
+    group = group,
+    callback = function() close_hover(explorer) end,
+  })
+
+  return buf, win
+end
+
 M.hover = function(explorer)
   explorer = explorer or state.active()
   if explorer == nil then return end
@@ -205,71 +335,12 @@ M.hover = function(explorer)
     return
   end
 
-  close_hover()
-  local show_icons = explorer.opts.content.icons ~= false and (#entries > 0 or #actions > 0)
-  local max_width = math.max(1, vim.o.columns - 2)
-  local width = math.max(1, math.min(status_width(explorer) + (show_icons and 2 or 0), max_width))
-  local content = build_content(explorer, entries, actions)
-
-  -- open_floating_preview clamps to the space around the cursor. A short
-  -- explorer window cannot fit a border, so use the native hover borderless
-  -- there instead of failing the first attempt.
-  local border = explorer.opts.windows.border
-  local title = ' Status '
-  if border ~= 'none' and vim.fn.winheight(0) < 7 then
-    border = 'none'
-    title = nil
+  local existing_buf, existing_win = M.get_hover()
+  if existing_win ~= nil then
+    pcall(vim.api.nvim_set_current_win, existing_win)
+    return existing_buf, existing_win
   end
-
-  local opts = {
-    relative = 'editor',
-    width = width,
-    max_width = width,
-    max_height = math.max(1, vim.o.lines - 4),
-    wrap = true,
-    wrap_at = width,
-    focusable = false,
-    close_events = {
-      'CursorMoved',
-      'CursorMovedI',
-      'InsertCharPre',
-      'TextChanged',
-      'TextChangedI',
-      'BufLeave',
-      'WinLeave',
-      'VimResized',
-    },
-    border = border,
-    title = title,
-    title_pos = 'center',
-    zindex = 50,
-  }
-
-  local ok, buf, win = pcall(vim.lsp.util.open_floating_preview, content.lines, 'filess-status', opts)
-  if not ok and opts.border ~= 'none' then
-    -- A one-line explorer window has no room for a border. Keep the native
-    -- hover and retry borderless instead of managing a fallback float.
-    opts.border = 'none'
-    opts.title = nil
-    ok, buf, win = pcall(vim.lsp.util.open_floating_preview, content.lines, 'filess-status', opts)
-  end
-  if not ok or buf == nil or win == nil then
-    util.notify('filess: cannot open status hover: ' .. tostring(buf), vim.log.levels.WARN)
-    return
-  end
-
-  hover.buf, hover.win, hover.explorer = buf, win, explorer
-  local status = ensure(explorer)
-  status.buf, status.win = buf, win
-
-  vim.bo[buf].filetype = 'filess-status'
-  vim.wo[win].signcolumn = show_icons and 'yes:1' or 'no'
-  vim.wo[win].statuscolumn = show_icons and '%s' or ''
-  vim.wo[win].number = false
-  vim.wo[win].relativenumber = false
-  vim.wo[win].winhighlight = 'Normal:FilessNormal,FloatBorder:FilessBorder,FloatTitle:FilessTitle,SignColumn:FilessSignColumn'
-  apply_content(explorer, buf, content)
-  return buf, win
+  return open_hover(explorer, entries, actions)
 end
 
 M.close = function(explorer)

@@ -118,9 +118,11 @@ Clipboard and status hover ~
 the visible directory matches the post-sync state. `yy` copies without
 removing the source. Both are listed in the status hover.
 
-`K` opens a transient, non-focusable hover for the clipboard and pending
-changes. It uses Neovim's native `vim.lsp.util.open_floating_preview`, closes
-when the cursor moves, and is not a persistent window. It does not auto-open.
+`K` opens a read-only, focusable status hover for the clipboard and pending
+changes. It is drawn in front of the explorer columns and is sized from the
+editor rather than the source window, so a short explorer window does not limit
+it. Press `K` again to focus it; `q` or `<Esc>` closes it. While unfocused,
+moving the cursor in the explorer closes it. It does not auto-open.
 `:FilessStatus` and `filess.status()` show the same hover.
 
 Pending changes use the short prefixes `N` (new), `R` (rename), `C` (copy),

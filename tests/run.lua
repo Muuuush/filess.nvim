@@ -805,6 +805,7 @@ do
   local win = select(2, require('filess.status').get_hover())
   local border = vim.api.nvim_win_get_config(win).border
   check(border[1] == '╔' and border[2] == '═', 'status hover uses windows.border')
+  require('filess.status').close(ex)
   ex.opts.windows.border = 'single'
   show_status(ex)
   win = select(2, require('filess.status').get_hover())
@@ -833,6 +834,23 @@ do
   check(k_mapped, 'K is mapped to the status hover')
   vim.api.nvim_buf_set_text(view.buf, 1, 0, 1, 1, { 'renamed' })
   require('filess.view').refresh_meta(ex, view)
+  show_status(ex)
+  local hover_win = select(2, status.get_hover())
+  local source_win = vim.api.nvim_get_current_win()
+  local hover_cfg = vim.api.nvim_win_get_config(hover_win)
+  check(hover_cfg.focusable == true, 'status hover is focusable')
+  check(hover_cfg.zindex > vim.api.nvim_win_get_config(source_win).zindex,
+    'status hover is above the explorer window')
+  check(vim.api.nvim_win_get_height(hover_win) > vim.api.nvim_win_get_height(source_win),
+    'status hover height is not limited by the explorer window')
+
+  status.hover(ex)
+  check(vim.api.nvim_get_current_win() == hover_win, 'calling status again focuses the hover')
+  vim.api.nvim_feedkeys('q', 'x', false)
+  vim.wait(20)
+  check(status.get_hover() == nil, 'q closes the status hover')
+  check(vim.api.nvim_get_current_win() == source_win, 'closing the hover returns focus')
+
   show_status(ex)
   local lines = vim.api.nvim_buf_get_lines(select(1, status.get_hover()), 0, -1, false)
   local text = table.concat(lines, '\n')
