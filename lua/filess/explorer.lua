@@ -351,6 +351,17 @@ M.update_window_titles = function(explorer)
   end
 end
 
+local function set_view_cursor(win, view)
+  if not is_valid_win(win) or view == nil or not view_mod.is_valid_buf(view.buf) then return end
+  local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
+  local cursor = view.cursor or { 1, 0 }
+  local lnum = clamp(cursor[1] or 1, 1, math.max(1, #lines))
+  local line = lines[lnum] or ''
+  local col = math.min(cursor[2] or 0, math.max(0, #line - 1))
+  pcall(vim.api.nvim_win_set_cursor, win, { lnum, col })
+  view.cursor = { lnum, col }
+end
+
 M.ensure_windows = function(explorer, opts)
   explorer = get_explorer(explorer)
   if explorer == nil or explorer.closing then return end
@@ -408,6 +419,8 @@ M.ensure_windows = function(explorer, opts)
     if not is_valid_win(win) then
       win = create_window(explorer, data.view, depth, tabline, data.col, data.width, height)
       explorer.win_by_depth[depth] = win
+      -- Keep the remembered cursor when a hidden column is shown again.
+      set_view_cursor(win, data.view)
     else
       if vim.api.nvim_win_get_buf(win) ~= data.view.buf then
         vim.api.nvim_win_set_buf(win, data.view.buf)
@@ -467,17 +480,6 @@ local function focus_window(explorer)
   if is_valid_win(win) then
     pcall(vim.api.nvim_set_current_win, win)
   end
-end
-
-local function set_view_cursor(win, view)
-  if not is_valid_win(win) or view == nil or not view_mod.is_valid_buf(view.buf) then return end
-  local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
-  local cursor = view.cursor or { 1, 0 }
-  local lnum = clamp(cursor[1] or 1, 1, math.max(1, #lines))
-  local line = lines[lnum] or ''
-  local col = math.min(cursor[2] or 0, math.max(0, #line - 1))
-  pcall(vim.api.nvim_win_set_cursor, win, { lnum, col })
-  view.cursor = { lnum, col }
 end
 
 M.set_depth = function(explorer, depth, opts)
@@ -785,6 +787,11 @@ M.close = function(opts)
     if choice ~= 1 then return false end
   end
 
+  if tabpage == vim.api.nvim_get_current_tabpage() then
+    local ok_session, session = pcall(require, 'filess.session')
+    if ok_session then session.save(explorer) end
+  end
+
   util.event('FilessExplorerClose', { explorer = explorer })
   explorer.closing = true
   local ok_status, status = pcall(require, 'filess.status')
@@ -878,28 +885,49 @@ local function setup_autocmds(explorer)
   })
 end
 
-M.open = function(path, opts)
-  path = util.abs(path or vim.fn.getcwd())
+local function resolve_open_path(path)
+  path = util.abs(path)
   local fs_type = util.type(path)
   if fs_type == nil then
     util.notify('Path does not exist: ' .. path, vim.log.levels.ERROR)
-    return
+    return nil
   end
+  if fs_type == 'directory' then return path end
 
+  local focus_name = util.base(path)
+  local parent = util.parent(path)
+  if not util.is_dir(parent) then
+    util.notify('Cannot open path: ' .. tostring(parent), vim.log.levels.ERROR)
+    return nil
+  end
+  return parent, focus_name
+end
+
+M.open = function(path, opts)
   local focus_name
-  if fs_type ~= 'directory' then
-    focus_name = util.base(path)
-    path = util.parent(path)
-    if not util.is_dir(path) then
-      util.notify('Cannot open path: ' .. tostring(path), vim.log.levels.ERROR)
-      return
-    end
+  local had_path = path ~= nil
+  if had_path then
+    path, focus_name = resolve_open_path(path)
+    if path == nil then return end
   end
 
   local tabpage = vim.api.nvim_get_current_tabpage()
   if state.get_explorer(tabpage) ~= nil then
+    -- Close first so the current layout is saved instead of loading a stale one.
     local closed = M.close()
     if closed == false then return nil end
+  end
+
+  local saved
+  if not had_path then
+    local ok_session, session = pcall(require, 'filess.session')
+    if ok_session then saved = session.load() end
+    if saved ~= nil then
+      path = saved.anchor
+    else
+      path, focus_name = resolve_open_path(vim.fn.getcwd())
+      if path == nil then return end
+    end
   end
 
   local session_opts = require('filess.config').normalize(
@@ -907,8 +935,8 @@ M.open = function(path, opts)
   )
   local explorer = {
     anchor = path,
-    branch = { path },
-    depth_focus = 1,
+    branch = saved ~= nil and saved.branch or { path },
+    depth_focus = saved ~= nil and saved.depth_focus or 1,
     views = {},
     windows = {},
     win_by_depth = {},
@@ -927,7 +955,11 @@ M.open = function(path, opts)
   state.set_explorer(explorer)
   setup_autocmds(explorer)
 
-  M.ensure_windows(explorer)
+  M.ensure_windows(explorer, { skip_sync = saved ~= nil })
+  if saved ~= nil then
+    local ok_session, session = pcall(require, 'filess.session')
+    if ok_session then session.apply(explorer, saved) end
+  end
   focus_window(explorer)
 
   if focus_name ~= nil then

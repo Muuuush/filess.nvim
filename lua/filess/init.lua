@@ -68,6 +68,15 @@ M.setup = function(opts)
       if ok then mouse.update_popup_menu() end
     end,
   })
+  vim.api.nvim_create_autocmd('VimLeavePre', {
+    group = filess_group,
+    callback = function()
+      local explorer = state.active()
+      if explorer == nil then return end
+      local ok, session = pcall(require, 'filess.session')
+      if ok then session.save(explorer) end
+    end,
+  })
 
   set_command('Filess', function(args)
     local path = args.args ~= '' and args.args or nil

@@ -40,8 +40,10 @@ Setup ~
 ==============================================================================
                                                                   *filess-commands*
 Commands ~
-:Filess [path]          Open the explorer. Defaults to the current directory.
-                        A file path opens its parent and selects the file.
+:Filess [path]          Open the explorer. Without a path, restores the last
+                        layout when possible; otherwise opens the current
+                        directory. A file path opens its parent and selects the
+                        file. An explicit path is opened as given.
 :FilessClose            Close the current explorer.
 :FilessToggle           Toggle the explorer.
 :FilessSync             Apply pending buffer edits.
@@ -61,6 +63,20 @@ Lua API ~
   filess.refresh()
   filess.get_state()
 <
+
+==============================================================================
+                                                              *filess-session*
+Session restore ~
+By default the explorer remembers its last layout: open columns, the focused
+column, and the cursor and scroll position of each column. Closing the explorer
+or exiting Neovim saves it to `stdpath('state')/filess/session.json`.
+
+Opening with no path (`:Filess`, `filess.open()`, or `filess.toggle()`)
+restores the saved layout when its directories still exist, and falls back to
+the current directory otherwise. An explicit path is never replaced by the
+saved layout. One layout is remembered globally, not per project or tab page.
+Set `options.restore_session = false` in `setup()` to disable saving and
+restoring.
 
 ==============================================================================
                                                                *filess-mappings*
@@ -225,6 +241,9 @@ options.mouse              Enable the mouse layer.
 options.incremental_clipboard
                            Start with incremental clipboard mode enabled.
                            Default false. Toggle it with `+`.
+options.restore_session    Remember the last explorer layout and restore it
+                           when opening without a path. Default true. See
+                           |filess-session|.
 
 content.filter             Predicate for shown entries.
 content.sort               Sort function for entries.

@@ -9,6 +9,7 @@ filess-limits	filess.txt	/*filess-limits*
 filess-mappings	filess.txt	/*filess-mappings*
 filess-mouse	filess.txt	/*filess-mouse*
 filess-options	filess.txt	/*filess-options*
+filess-session	filess.txt	/*filess-session*
 filess-setup	filess.txt	/*filess-setup*
 filess.nvim	filess.txt	/*filess.nvim*
 filess.txt	filess.txt	/*filess.txt*

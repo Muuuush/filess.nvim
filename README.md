@@ -1,8 +1,8 @@
 # filess.nvim
 
 A Neovim file explorer with mini.files-style columns, editable directory
-buffers, gutter icons, mouse support, an incremental cut/copy clipboard, and a
-`K` status hover for clipboard and pending changes.
+buffers, gutter icons, mouse support, an incremental cut/copy clipboard, a `K`
+status hover for clipboard and pending changes, and a remembered last layout.
 
 This is an independent plugin inspired by mini.files (MIT; see `NOTICE`).
 
@@ -55,6 +55,7 @@ require('filess').setup({
     lsp_timeout = 1000,
     mouse = true,
     incremental_clipboard = false,
+    restore_session = true,
   },
   content = {
     filter = nil,
@@ -108,6 +109,19 @@ require('filess').get_state()
 
 `:FilessStatus` and `filess.status()` show the status hover. Opening a file
 path selects that file in its parent directory.
+
+## Session restore
+
+By default filess remembers the last explorer layout: open columns, the focused
+column, and per-column cursor and scroll positions. Closing the explorer or
+quitting Neovim saves it to `stdpath('state')/filess/session.json`.
+
+Opening with no path (`:Filess`, `require('filess').open()`, or toggle) restores
+that layout when the saved directories still exist; otherwise it falls back to
+the current directory. Explicit paths (`:Filess /path`) always open the
+requested path instead of the saved layout. One layout is remembered globally,
+not per project or tab page. To disable saving and restoring, set
+`options.restore_session = false`.
 
 ## Buffer editing
 

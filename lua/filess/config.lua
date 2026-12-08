@@ -21,6 +21,7 @@ M.defaults = {
     lsp_timeout = 1000,
     mouse = true,
     incremental_clipboard = false,
+    restore_session = true,
   },
   mappings = {
     close = 'q',

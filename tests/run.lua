@@ -124,7 +124,7 @@ end
 
 require('filess').setup({
   windows = { preview = false, width_focus = 25, width_nofocus = 12, width_status = 42 },
-  options = { permanent_delete = true },
+  options = { permanent_delete = true, restore_session = false },
 })
 vim.o.columns = 120
 vim.o.lines = 40
@@ -1709,6 +1709,121 @@ do
   check(ok == true, 'conversion sync applied')
   check(util.is_dir(root .. '/a'), 'file replaced by directory')
   close(ex)
+end
+
+-- Remember layout: columns, focus, cursor, and scroll ----------------------
+section('session restore')
+do
+  local session = require('filess.session')
+  local state = require('filess.state')
+
+  local original_path = session.path
+  local original_restore = state.config.options.restore_session
+  local state_dir = new_root('sessionstate')
+  session.path = function() return state_dir .. '/session.json' end
+  state.config.options.restore_session = true
+
+  local root = new_root('session')
+  vim.fn.mkdir(root .. '/sub', 'p')
+  write_file(root .. '/sub/inner.txt', 'inner')
+  for index = 1, 60 do
+    write_file(root .. '/f' .. string.format('%02d', index) .. '.txt', 'x')
+  end
+
+  local ex = open(root)
+  local view = ex.views[util.norm(root)]
+  local win = ex.win_by_depth[1]
+  vim.api.nvim_win_set_cursor(win, { line_of(view, 'f50.txt'), 0 })
+  close(ex)
+
+  local saved = session.load()
+  check(saved ~= nil, 'closing the explorer writes a session file')
+  check(saved.anchor == util.norm(root), 'session remembers the anchor')
+  check(#saved.branch == 1 and saved.branch[1] == util.norm(root), 'session remembers the columns')
+  check(saved.depth_focus == 1, 'session remembers the focused column')
+  local saved_view = saved.views[util.norm(root)]
+  check(saved_view ~= nil and saved_view.cursor_name == 'f50.txt', 'session remembers the cursor entry')
+  local saved_topline = saved_view and saved_view.topline
+
+  local restored = require('filess').open()
+  check(restored ~= nil and restored.anchor == util.norm(root), 'no-argument open restores the anchor')
+  local restored_view = restored.views[util.norm(root)]
+  local restored_win = restored.win_by_depth[1]
+  local restored_lnum = vim.api.nvim_win_get_cursor(restored_win)[1]
+  check(restored_view.meta[restored_lnum].name == 'f50.txt', 'restored cursor lands on the same entry')
+  check(vim.fn.getwininfo(restored_win)[1].topline == saved_topline,
+    'restored window keeps the scroll position')
+
+  -- Columns and the focused depth are restored as well.
+  close(restored)
+  local branch_ex = open(root)
+  go_in(branch_ex, 'sub')
+  local child = branch_ex.views[util.norm(root .. '/sub')]
+  vim.api.nvim_win_set_cursor(branch_ex.win_by_depth[2], { line_of(child, 'inner.txt'), 0 })
+  close(branch_ex)
+
+  saved = session.load()
+  check(saved ~= nil and #saved.branch == 2, 'session remembers every open column')
+  check(saved.depth_focus == 2, 'session remembers the focused column depth')
+
+  restored = require('filess').open()
+  check(#restored.branch == 2 and restored.branch[2] == util.norm(root .. '/sub'),
+    'no-argument open restores the branch')
+  check(restored.depth_focus == 2, 'no-argument open restores the focused column')
+  local restored_child_win = restored.win_by_depth[2]
+  local restored_child = restored.views[util.norm(root .. '/sub')]
+  check(restored_child_win ~= nil and vim.api.nvim_get_current_win() == restored_child_win,
+    'restored focus is on the remembered column')
+  local child_cursor = restored_child_win and vim.api.nvim_win_get_cursor(restored_child_win)[1] or 0
+  check(restored_child.meta[child_cursor] ~= nil and restored_child.meta[child_cursor].name == 'inner.txt',
+    'restored child cursor lands on the same entry')
+  close(restored)
+
+  -- Explicit paths still open what was asked for.
+  local other = new_root('sessionother')
+  write_file(other .. '/only.txt', 'only')
+  local explicit = require('filess').open(other)
+  check(explicit.anchor == util.norm(other) and #explicit.branch == 1,
+    'an explicit path is opened instead of the remembered session')
+  close(explicit)
+
+  -- Missing directories fall back to the working directory.
+  vim.fn.delete(root, 'rf')
+  vim.fn.delete(other, 'rf')
+  local fallback = require('filess').open()
+  check(fallback ~= nil and fallback.anchor == util.norm(vim.fn.getcwd()),
+    'a stale session falls back to the working directory')
+  close(fallback)
+
+  -- Exiting Neovim saves the layout as well.
+  local leave_root = new_root('sessionleave')
+  write_file(leave_root .. '/a.txt', 'a')
+  write_file(leave_root .. '/b.txt', 'b')
+  local leave_ex = open(leave_root)
+  local leave_view = leave_ex.views[util.norm(leave_root)]
+  vim.api.nvim_win_set_cursor(leave_ex.win_by_depth[1], { line_of(leave_view, 'b.txt'), 0 })
+  vim.api.nvim_exec_autocmds('VimLeavePre', {})
+  saved = session.load()
+  check(saved ~= nil and saved.views[util.norm(leave_root)].cursor_name == 'b.txt',
+    'VimLeavePre saves the current layout')
+  close(leave_ex)
+
+  state.config.options.restore_session = false
+  check(session.load() == nil, 'restore_session = false disables restoring')
+  local scratch = new_root('sessiondisabled')
+  write_file(scratch .. '/x.txt', 'x')
+  local disabled = open(scratch)
+  check(session.save(disabled) == false, 'restore_session = false disables saving')
+  close(disabled)
+  state.config.options.restore_session = true
+
+  local file = assert(io.open(session.path(), 'w'))
+  file:write('not json')
+  file:close()
+  check(session.load() == nil, 'a malformed session file is ignored')
+
+  state.config.options.restore_session = original_restore
+  session.path = original_path
 end
 
 print('')
