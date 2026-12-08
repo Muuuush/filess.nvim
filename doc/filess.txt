@@ -67,16 +67,16 @@ Lua API ~
 ==============================================================================
                                                               *filess-session*
 Session restore ~
-By default the explorer remembers its last layout: open columns, the focused
-column, and the cursor and scroll position of each column. Closing the explorer
-or exiting Neovim saves it to `stdpath('state')/filess/session.json`.
+By default the explorer remembers its last layout while Neovim is running: open
+columns, the focused column, and the cursor and scroll position of each column.
+Closing the explorer keeps it in memory; exiting Neovim discards it, so a
+restart starts fresh.
 
 Opening with no path (`:Filess`, `filess.open()`, or `filess.toggle()`)
-restores the saved layout when its directories still exist, and falls back to
-the current directory otherwise. An explicit path is never replaced by the
-saved layout. One layout is remembered globally, not per project or tab page.
-Set `options.restore_session = false` in `setup()` to disable saving and
-restoring.
+restores the layout when the working directory is unchanged and its directories
+still exist, and falls back to the current directory otherwise. An explicit
+path is never replaced by the remembered layout. Set
+`options.restore_session = false` in `setup()` to disable remembering.
 
 ==============================================================================
                                                                *filess-mappings*
@@ -241,8 +241,9 @@ options.mouse              Enable the mouse layer.
 options.incremental_clipboard
                            Start with incremental clipboard mode enabled.
                            Default false. Toggle it with `+`.
-options.restore_session    Remember the last explorer layout and restore it
-                           when opening without a path. Default true. See
+options.restore_session    Remember the last explorer layout while Neovim is
+                           running and restore it when opening without a path
+                           in the same working directory. Default true. See
                            |filess-session|.
 
 content.filter             Predicate for shown entries.

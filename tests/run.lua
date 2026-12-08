@@ -140,6 +140,7 @@ do
   check(config.defaults.mappings.clear_pending == '_', 'clear pending defaults to _')
   check(config.defaults.mappings.status == 'K', 'status hover defaults to K')
   check(config.defaults.options.incremental_clipboard == false, 'incremental clipboard defaults to off')
+  check(config.defaults.options.restore_session == true, 'session restore defaults to on')
   check(config.defaults.mappings.trim_left == '<' and config.defaults.mappings.trim_right == '>',
     'trim mappings default to < and >')
   check(config.defaults.mappings.reset == '<BS>', 'reset defaults to Backspace')
@@ -1717,11 +1718,9 @@ do
   local session = require('filess.session')
   local state = require('filess.state')
 
-  local original_path = session.path
   local original_restore = state.config.options.restore_session
-  local state_dir = new_root('sessionstate')
-  session.path = function() return state_dir .. '/session.json' end
   state.config.options.restore_session = true
+  session.clear()
 
   local root = new_root('session')
   vim.fn.mkdir(root .. '/sub', 'p')
@@ -1737,7 +1736,7 @@ do
   close(ex)
 
   local saved = session.load()
-  check(saved ~= nil, 'closing the explorer writes a session file')
+  check(saved ~= nil, 'closing the explorer remembers the layout')
   check(saved.anchor == util.norm(root), 'session remembers the anchor')
   check(#saved.branch == 1 and saved.branch[1] == util.norm(root), 'session remembers the columns')
   check(saved.depth_focus == 1, 'session remembers the focused column')
@@ -1784,7 +1783,7 @@ do
   write_file(other .. '/only.txt', 'only')
   local explicit = require('filess').open(other)
   check(explicit.anchor == util.norm(other) and #explicit.branch == 1,
-    'an explicit path is opened instead of the remembered session')
+    'an explicit path is opened instead of the remembered layout')
   close(explicit)
 
   -- Missing directories fall back to the working directory.
@@ -1792,21 +1791,41 @@ do
   vim.fn.delete(other, 'rf')
   local fallback = require('filess').open()
   check(fallback ~= nil and fallback.anchor == util.norm(vim.fn.getcwd()),
-    'a stale session falls back to the working directory')
+    'a stale layout falls back to the working directory')
   close(fallback)
 
-  -- Exiting Neovim saves the layout as well.
-  local leave_root = new_root('sessionleave')
-  write_file(leave_root .. '/a.txt', 'a')
-  write_file(leave_root .. '/b.txt', 'b')
-  local leave_ex = open(leave_root)
-  local leave_view = leave_ex.views[util.norm(leave_root)]
-  vim.api.nvim_win_set_cursor(leave_ex.win_by_depth[1], { line_of(leave_view, 'b.txt'), 0 })
-  vim.api.nvim_exec_autocmds('VimLeavePre', {})
-  saved = session.load()
-  check(saved ~= nil and saved.views[util.norm(leave_root)].cursor_name == 'b.txt',
-    'VimLeavePre saves the current layout')
-  close(leave_ex)
+  -- The layout is runtime state only: a fresh Neovim has no layout.
+  session.clear()
+  check(session.load() == nil, 'clearing the runtime layout forgets it')
+  local fresh = require('filess').open()
+  check(fresh.anchor == util.norm(vim.fn.getcwd()), 'a cleared layout opens the working directory')
+  close(fresh)
+
+  -- The stored layout is tied to the working directory it was opened from.
+  local original_cwd = vim.fn.getcwd()
+  local session_root = new_root('sessioncwdanchor')
+  write_file(session_root .. '/a.txt', 'a')
+  close(open(session_root))
+  local new_cwd = new_root('sessioncwd')
+  vim.fn.chdir(new_cwd)
+  check(session.load() == nil, 'a changed working directory ignores the remembered layout')
+  local cwd_open = require('filess').open()
+  check(cwd_open.anchor == util.norm(new_cwd), 'a changed working directory opens the new directory')
+  require('filess.explorer').reset(cwd_open)
+  check(cwd_open.branch[1] == util.norm(new_cwd), 'reset goes to the new working directory')
+  close(cwd_open)
+
+  -- Changing cwd while the explorer is open associates it with the old cwd.
+  vim.fn.chdir(original_cwd)
+  local session_root2 = new_root('sessioncwdanchor2')
+  write_file(session_root2 .. '/a.txt', 'a')
+  local before_cd = open(session_root2)
+  vim.fn.chdir(new_cwd)
+  close(before_cd)
+  local after_cd = require('filess').open()
+  check(after_cd.anchor == util.norm(new_cwd), 'a layout opened before :cd is not restored in the new cwd')
+  close(after_cd)
+  vim.fn.chdir(original_cwd)
 
   state.config.options.restore_session = false
   check(session.load() == nil, 'restore_session = false disables restoring')
@@ -1815,15 +1834,9 @@ do
   local disabled = open(scratch)
   check(session.save(disabled) == false, 'restore_session = false disables saving')
   close(disabled)
-  state.config.options.restore_session = true
-
-  local file = assert(io.open(session.path(), 'w'))
-  file:write('not json')
-  file:close()
-  check(session.load() == nil, 'a malformed session file is ignored')
 
   state.config.options.restore_session = original_restore
-  session.path = original_path
+  session.clear()
 end
 
 print('')

@@ -112,16 +112,16 @@ path selects that file in its parent directory.
 
 ## Session restore
 
-By default filess remembers the last explorer layout: open columns, the focused
-column, and per-column cursor and scroll positions. Closing the explorer or
-quitting Neovim saves it to `stdpath('state')/filess/session.json`.
+By default filess remembers the last explorer layout while Neovim is running:
+open columns, the focused column, and per-column cursor and scroll positions.
+Closing the explorer keeps it in memory; quitting Neovim discards it, so a
+restart starts fresh.
 
 Opening with no path (`:Filess`, `require('filess').open()`, or toggle) restores
-that layout when the saved directories still exist; otherwise it falls back to
-the current directory. Explicit paths (`:Filess /path`) always open the
-requested path instead of the saved layout. One layout is remembered globally,
-not per project or tab page. To disable saving and restoring, set
-`options.restore_session = false`.
+that layout when the working directory is unchanged and the saved directories
+still exist; otherwise it falls back to the current directory. Explicit paths
+(`:Filess /path`) always open the requested path instead of the saved layout.
+To disable remembering, set `options.restore_session = false`.
 
 ## Buffer editing
 

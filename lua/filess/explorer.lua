@@ -935,6 +935,7 @@ M.open = function(path, opts)
   )
   local explorer = {
     anchor = path,
+    cwd = util.norm(vim.fn.getcwd()),
     branch = saved ~= nil and saved.branch or { path },
     depth_focus = saved ~= nil and saved.depth_focus or 1,
     views = {},

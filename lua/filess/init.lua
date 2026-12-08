@@ -36,6 +36,15 @@ M.setup = function(opts)
   state.config = config.normalize(opts)
   define_highlights()
 
+  -- Older builds persisted the layout to disk. Layouts are runtime-only now;
+  -- drop the legacy files so a fresh Neovim start cannot pick them up.
+  if state.config.options.restore_session ~= false then
+    local legacy = vim.fn.stdpath('state') .. '/filess/session.json'
+    if vim.uv.fs_stat(legacy) ~= nil then pcall(vim.fn.delete, legacy) end
+    local legacy_tmp = legacy .. '.tmp'
+    if vim.uv.fs_stat(legacy_tmp) ~= nil then pcall(vim.fn.delete, legacy_tmp) end
+  end
+
   _G.FilessGutterClick = function(minwid, clicks, button, mods)
     local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
     if ok then statuscolumn.click(minwid, clicks, button, mods) end
@@ -66,15 +75,6 @@ M.setup = function(opts)
       end
       local ok, mouse = pcall(require, 'filess.mouse')
       if ok then mouse.update_popup_menu() end
-    end,
-  })
-  vim.api.nvim_create_autocmd('VimLeavePre', {
-    group = filess_group,
-    callback = function()
-      local explorer = state.active()
-      if explorer == nil then return end
-      local ok, session = pcall(require, 'filess.session')
-      if ok then session.save(explorer) end
     end,
   })
 

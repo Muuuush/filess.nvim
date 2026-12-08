@@ -1,11 +1,11 @@
--- Persist the explorer layout (open columns, focused column, cursor and
--- scroll positions) so `:Filess` can restore it after close or restart.
+-- Keep the last explorer layout for reopening within this Neovim session.
+-- Nothing is written to disk, so quitting Neovim starts fresh.
 local state = require('filess.state')
 local util = require('filess.util')
 
 local M = {}
 
-local VERSION = 1
+local snapshot = nil
 
 local function clamp(value, min_value, max_value)
   return math.max(min_value, math.min(max_value, value))
@@ -15,40 +15,6 @@ local function enabled()
   local config = state.config
   if config == nil or config.options == nil then return true end
   return config.options.restore_session ~= false
-end
-
-M.path = function()
-  return vim.fn.stdpath('state') .. '/filess/session.json'
-end
-
-local function read(path)
-  local ok, lines = pcall(vim.fn.readfile, path)
-  if not ok or type(lines) ~= 'table' or #lines == 0 then return nil end
-
-  local decoded
-  ok, decoded = pcall(vim.json.decode, table.concat(lines, '\n'))
-  if not ok or type(decoded) ~= 'table' then return nil end
-  if decoded.version ~= VERSION then return nil end
-  return decoded
-end
-
-local function write(path, text)
-  local dir = vim.fs.dirname(path)
-  if not pcall(vim.fn.mkdir, dir, 'p') then return false end
-
-  -- Write and rename so a crash cannot leave a half-written state file.
-  local tmp = path .. '.tmp'
-  local written = vim.fn.writefile({ text }, tmp)
-  if written ~= 0 then
-    pcall(vim.fn.delete, tmp)
-    return false
-  end
-  local renamed = vim.uv.fs_rename(tmp, path)
-  if renamed == nil then
-    pcall(vim.fn.delete, tmp)
-    return false
-  end
-  return true
 end
 
 local function valid_branch(branch)
@@ -62,6 +28,10 @@ local function valid_branch(branch)
     table.insert(res, norm)
   end
   return res
+end
+
+M.clear = function()
+  snapshot = nil
 end
 
 M.save = function(explorer)
@@ -87,63 +57,44 @@ M.save = function(explorer)
       local lnum = saved_view and saved_view.lnum or (view.cursor and view.cursor[1]) or 1
       local col = saved_view and saved_view.col or (view.cursor and view.cursor[2]) or 0
       local meta = view.meta and view.meta[lnum]
-      table.insert(views, {
-        path = path,
+      views[path] = {
         lnum = lnum,
         col = col,
         topline = saved_view and saved_view.topline or nil,
         cursor_path = meta and meta.path or nil,
         cursor_name = meta and meta.name or nil,
-      })
+      }
     end
   end
 
-  local data = {
-    version = VERSION,
+  snapshot = {
+    -- The layout belongs to the working directory the explorer was opened
+    -- from; `:cd` afterwards must not bring the old anchor back.
+    cwd = explorer.cwd or util.norm(vim.fn.getcwd()),
     anchor = anchor,
     branch = branch,
     depth_focus = math.floor(clamp(tonumber(explorer.depth_focus) or 1, 1, #branch)),
     views = views,
-    saved_at = os.time(),
   }
-
-  local ok, encoded = pcall(vim.json.encode, data)
-  if not ok then return false end
-  return write(M.path(), encoded)
+  return true
 end
 
 M.load = function()
-  if not enabled() then return nil end
-  local data = read(M.path())
-  if data == nil then return nil end
+  if not enabled() or snapshot == nil then return nil end
+  if snapshot.cwd ~= util.norm(vim.fn.getcwd()) then return nil end
 
   -- Drop columns that no longer form a chain of directories.
-  local branch = valid_branch(data.branch)
+  local branch = valid_branch(snapshot.branch)
   if #branch == 0 then return nil end
 
-  local anchor = type(data.anchor) == 'string' and util.norm(data.anchor) or nil
-  if anchor == nil or not util.is_dir(anchor) then anchor = branch[1] end
-
-  local views = {}
-  if type(data.views) == 'table' then
-    for _, item in ipairs(data.views) do
-      if type(item) == 'table' and type(item.path) == 'string' then
-        views[util.norm(item.path)] = {
-          lnum = tonumber(item.lnum) or 1,
-          col = tonumber(item.col) or 0,
-          topline = tonumber(item.topline),
-          cursor_path = type(item.cursor_path) == 'string' and item.cursor_path or nil,
-          cursor_name = type(item.cursor_name) == 'string' and item.cursor_name or nil,
-        }
-      end
-    end
-  end
+  local anchor = snapshot.anchor
+  if type(anchor) ~= 'string' or not util.is_dir(anchor) then anchor = branch[1] end
 
   return {
     anchor = anchor,
     branch = branch,
-    depth_focus = math.floor(clamp(tonumber(data.depth_focus) or 1, 1, #branch)),
-    views = views,
+    depth_focus = math.floor(clamp(tonumber(snapshot.depth_focus) or 1, 1, #branch)),
+    views = snapshot.views or {},
   }
 end
 
