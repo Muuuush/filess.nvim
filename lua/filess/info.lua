@@ -197,10 +197,20 @@ local function set_size_line(buf, content, size, scanning)
   fit_window(content)
 end
 
+local function stop_size_timer(task)
+  if task.timer == nil then return end
+  pcall(function()
+    task.timer:stop()
+    task.timer:close()
+  end)
+  task.timer = nil
+end
+
 local function cancel_size_scan()
   local task = hover.size_task
   if task == nil then return end
   task.cancelled = true
+  stop_size_timer(task)
   if task.dir_handle ~= nil then
     pcall(vim.uv.fs_closedir, task.dir_handle)
     task.dir_handle = nil
@@ -228,7 +238,7 @@ local function step_size_scan(task)
   end
 
   -- Scan in bounded slices so huge trees never block the editor.
-  local deadline = vim.uv.hrtime() + 8e6
+  local deadline = vim.uv.hrtime() + 10e6
   local processed = 0
   while vim.uv.hrtime() <= deadline and processed < 1000 do
     if task.entries ~= nil then
@@ -279,6 +289,7 @@ local function step_size_scan(task)
       task.read_dir = dir
       if task.dir_handle == nil then task.read_dir = nil end
     else
+      stop_size_timer(task)
       hover.size_task = nil
       set_size_line(task.buf, task.content, task.bytes, false)
       return
@@ -286,11 +297,10 @@ local function step_size_scan(task)
   end
 
   local now = vim.uv.hrtime()
-  if now - task.last_update >= 100e6 then
+  if now - task.last_update >= 500e6 then
     task.last_update = now
     set_size_line(task.buf, task.content, task.bytes, true)
   end
-  vim.schedule(function() step_size_scan(task) end)
 end
 
 local function start_size_scan(buf, content)
@@ -314,7 +324,24 @@ local function start_size_scan(buf, content)
   local root_key = stat_key(root_stat)
   if root_key ~= nil then task.seen_dirs[root_key] = true end
   hover.size_task = task
-  vim.schedule(function() step_size_scan(task) end)
+
+  -- A uv timer drives the scan even when Neovim is idle. A scheduled chain
+  -- alone does not make progress until the next input event.
+  local timer = vim.uv.new_timer()
+  if timer == nil then
+    hover.size_task = nil
+    set_size_line(buf, content, nil, false)
+    return
+  end
+  task.timer = timer
+  timer:start(0, 5, function()
+    if task.cancelled or task.queued or hover.size_task ~= task then return end
+    task.queued = true
+    vim.schedule(function()
+      task.queued = false
+      step_size_scan(task)
+    end)
+  end)
 end
 
 local function close_hover(explorer)
