@@ -14,7 +14,7 @@ local hover = {
   source_buf = nil,
   path = nil,
   content = nil,
-  job = nil,
+  size_task = nil,
 }
 
 local function tabline_height()
@@ -37,7 +37,7 @@ end
 
 local size_units = { 'B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB' }
 
-local function format_size(size)
+local function format_size(size, compact)
   if size == nil then return nil end
   if size < 1024 then return string.format('%d B', size) end
   local value, unit = size, 1
@@ -49,7 +49,9 @@ local function format_size(size)
   local whole = math.floor(scaled / 10)
   local fraction = scaled % 10
   local text = fraction == 0 and tostring(whole) or (whole .. '.' .. fraction)
-  return string.format('%s %s (%d bytes)', text, size_units[unit], size)end
+  if compact then return string.format('%s %s', text, size_units[unit]) end
+  return string.format('%s %s (%d bytes)', text, size_units[unit], size)
+end
 
 local function filetype_for(path, is_dir)
   if is_dir then return 'directory' end
@@ -108,12 +110,12 @@ local function build_content(view, meta)
     size_path = target or path
   end
 
-  local can_size_dir = is_dir and stat ~= nil and vim.fn.executable('du') == 1
+  local can_size_dir = is_dir and stat ~= nil
   if stat == nil then
     add('Size', nil)
   elseif is_dir then
-    -- Directory sizes are scanned asynchronously so K never blocks the editor.
-    add('Size', can_size_dir and 'calculating...' or nil)
+    -- The scanner fills this in incrementally after the hover opens.
+    add('Size', can_size_dir and '0 B …' or nil)
   else
     add('Size', format_size(stat.size))
   end
@@ -175,9 +177,11 @@ local function fit_window(content)
   pcall(vim.api.nvim_win_set_config, win, config)
 end
 
-local function set_size_line(buf, content, size)
+local function set_size_line(buf, content, size, scanning)
   if content.size_row == nil then return end
-  local line = 'Size: ' .. (format_size(size) or '-')
+  local text = format_size(size, scanning) or '-'
+  if scanning and size ~= nil then text = text .. ' …' end
+  local line = 'Size: ' .. text
   content.lines[content.size_row] = line
   content.needs_dir_size = false
   if not vim.api.nvim_buf_is_valid(buf) then return end
@@ -193,36 +197,133 @@ local function set_size_line(buf, content, size)
   fit_window(content)
 end
 
-local function scan_dir_size(buf, content)
-  if content.size_path == nil then
-    set_size_line(buf, content, nil)
+local function cancel_size_scan()
+  local task = hover.size_task
+  if task == nil then return end
+  task.cancelled = true
+  if task.dir_handle ~= nil then
+    pcall(vim.uv.fs_closedir, task.dir_handle)
+    task.dir_handle = nil
+  end
+  task.entries, task.entry_index = nil, nil
+  hover.size_task = nil
+end
+
+local function join_entry_path(dir, name)
+  if dir:sub(-1) == '/' then return dir .. name end
+  return dir .. '/' .. name
+end
+
+local function stat_key(stat)
+  if stat == nil or stat.dev == nil or stat.ino == nil then return nil end
+  if stat.dev == 0 and stat.ino == 0 then return nil end
+  return tostring(stat.dev) .. ':' .. tostring(stat.ino)
+end
+
+local function step_size_scan(task)
+  if task.cancelled or hover.size_task ~= task then return end
+  if hover.buf ~= task.buf or not vim.api.nvim_buf_is_valid(task.buf) then
+    cancel_size_scan()
     return
   end
-  local target = content.size_path
-  local path = content.path
-  local ok, job = pcall(vim.system, { 'du', '-sb', '--', target }, { text = true }, function(result)
-    vim.schedule(function()
-      if hover.buf ~= buf or hover.path ~= path then return end
-      hover.job = nil
-      local size = nil
-      if result.stdout ~= nil then size = tonumber(result.stdout:match('^(%d+)')) end
-      set_size_line(buf, content, size)
-    end)
-  end)
-  if ok then
-    hover.job = job
-  else
-    set_size_line(buf, content, nil)
+
+  -- Scan in bounded slices so huge trees never block the editor.
+  local deadline = vim.uv.hrtime() + 8e6
+  local processed = 0
+  while vim.uv.hrtime() <= deadline and processed < 1000 do
+    if task.entries ~= nil then
+      local entry = task.entries[task.entry_index]
+      if entry == nil then
+        task.entries, task.entry_index = nil, nil
+      else
+        task.entry_index = task.entry_index + 1
+        processed = processed + 1
+        local full = join_entry_path(task.read_dir, entry.name)
+        local stat = vim.uv.fs_lstat(full)
+        if stat ~= nil then
+          if stat.type == 'directory' then
+            -- Track directory identities so bind-mount or symlink cycles
+            -- cannot make the scan run forever.
+            local key = stat_key(stat)
+            if key == nil or not task.seen_dirs[key] then
+              if key ~= nil then task.seen_dirs[key] = true end
+              table.insert(task.pending, full)
+            end
+          else
+            -- Match `du` semantics: hard links are counted once, and links
+            -- themselves are measured without following them.
+            local count = true
+            if stat.nlink ~= nil and stat.nlink > 1 then
+              local key = stat_key(stat)
+              if key ~= nil and task.seen[key] then
+                count = false
+              elseif key ~= nil then
+                task.seen[key] = true
+              end
+            end
+            if count then task.bytes = task.bytes + (stat.size or 0) end
+          end
+        end
+      end
+    elseif task.dir_handle ~= nil then
+      local entries = vim.uv.fs_readdir(task.dir_handle)
+      if entries == nil or #entries == 0 then
+        pcall(vim.uv.fs_closedir, task.dir_handle)
+        task.dir_handle, task.read_dir = nil, nil
+      else
+        task.entries, task.entry_index = entries, 1
+      end
+    elseif #task.pending > 0 then
+      local dir = table.remove(task.pending)
+      task.dir_handle = vim.uv.fs_opendir(dir, nil, 512)
+      task.read_dir = dir
+      if task.dir_handle == nil then task.read_dir = nil end
+    else
+      hover.size_task = nil
+      set_size_line(task.buf, task.content, task.bytes, false)
+      return
+    end
   end
+
+  local now = vim.uv.hrtime()
+  if now - task.last_update >= 100e6 then
+    task.last_update = now
+    set_size_line(task.buf, task.content, task.bytes, true)
+  end
+  vim.schedule(function() step_size_scan(task) end)
+end
+
+local function start_size_scan(buf, content)
+  cancel_size_scan()
+  local path = content.size_path
+  if path == nil then
+    set_size_line(buf, content, nil, false)
+    return
+  end
+  local task = {
+    buf = buf,
+    content = content,
+    cancelled = false,
+    bytes = 0,
+    pending = { path },
+    seen = {},
+    seen_dirs = {},
+    last_update = vim.uv.hrtime(),
+  }
+  local root_stat = vim.uv.fs_lstat(path)
+  local root_key = stat_key(root_stat)
+  if root_key ~= nil then task.seen_dirs[root_key] = true end
+  hover.size_task = task
+  vim.schedule(function() step_size_scan(task) end)
 end
 
 local function close_hover(explorer)
-  if hover.job ~= nil then pcall(hover.job.kill, hover.job, 'sigterm') end
+  cancel_size_scan()
   local win, buf, group = hover.win, hover.buf, hover.group
   local owner, prev_win = hover.explorer, hover.prev_win
   local was_focused = win ~= nil and vim.api.nvim_get_current_win() == win
   hover.buf, hover.win, hover.group, hover.explorer = nil, nil, nil, nil
-  hover.prev_win, hover.source_buf, hover.path, hover.content, hover.job = nil, nil, nil, nil, nil
+  hover.prev_win, hover.source_buf, hover.path, hover.content, hover.size_task = nil, nil, nil, nil, nil
   if group ~= nil then pcall(vim.api.nvim_del_augroup_by_id, group) end
   if win ~= nil and vim.api.nvim_win_is_valid(win) then
     pcall(vim.api.nvim_win_close, win, true)
@@ -345,7 +446,7 @@ local function open_hover(explorer, content)
     callback = function() close_hover(explorer) end,
   })
 
-  if content.needs_dir_size then scan_dir_size(buf, content) end
+  if content.needs_dir_size then start_size_scan(buf, content) end
 
   return buf, win
 end

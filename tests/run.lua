@@ -966,7 +966,12 @@ do
   text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
   check(text:find('Type: directory', 1, true) ~= nil, 'info labels directories')
   check(text:find('Filetype: directory', 1, true) ~= nil, 'info uses directory as the directory filetype')
-  check(text:find('Size: ', 1, true) ~= nil, 'info shows a directory size line')
+  check(text:find('Size: 0 B …', 1, true) ~= nil, 'directory size starts incrementally')
+  vim.wait(2000, function()
+    text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
+    return text:find('Size: 2 B', 1, true) ~= nil and text:find('…', 1, true) == nil
+  end)
+  check(text:find('Size: 2 B', 1, true) ~= nil, 'directory size finishes with the scanned total')
   vim.cmd('doautocmd CursorMoved')
   vim.wait(20)
   check(info.get_hover() == nil, 'info hover closes when the cursor moves')

@@ -197,10 +197,11 @@ file operations.
 Entry info ~
 `K` opens a small floating window with the basic information of the entry under
 the cursor: path, type, size, creation time, modification time, and filetype.
-Directory sizes are calculated asynchronously with `du`, so the editor is not
-blocked. The window is read-only and focusable; `q` or `<Esc>` closes it, and
-moving the cursor in the explorer closes it. Creation time depends on filesystem
-support and shows `-` when unavailable.
+Directory sizes are scanned incrementally in the background, so the number grows
+while the editor stays responsive. Only one scan runs at a time; closing the
+window stops it. The window is read-only and focusable; `q` or `<Esc>` closes
+it, and moving the cursor in the explorer closes it. Creation time depends on
+filesystem support and shows `-` when unavailable.
 
 ==============================================================================
                                                                   *filess-mouse*

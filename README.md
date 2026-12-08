@@ -197,9 +197,10 @@ Source files stay on disk until synchronization. The clipboard is session-scoped
 
 `K` opens a small floating window with the basic information of the entry under
 the cursor: path, type, size, creation time, modification time, and filetype.
-Directory sizes are calculated asynchronously with `du`, so the editor is not
-blocked. The hover is read-only and focusable; `q`/`<Esc>` closes it, and moving
-the cursor in the explorer closes it. Creation time depends on filesystem
+Directory sizes are scanned incrementally in the background, so the number grows
+while the editor stays responsive. Only one scan runs at a time; closing the
+hover stops it. The hover is read-only and focusable; `q`/`<Esc>` closes it, and
+moving the cursor in the explorer closes it. Creation time depends on filesystem
 support; when it is unavailable the field shows `-`.
 
 ## System clipboard paths
