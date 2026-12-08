@@ -84,7 +84,7 @@ Default mappings (buffer-local) ~
 q       Close the explorer
 l       Go in / open file
 L       Go in and close
-h       Go out
+h       Go out (at the anchor, opens its parent directory)
 H       Go out and trim the right part of the branch
 <       Trim columns to the left of the focused one
 >       Trim columns to the right of the focused one
@@ -100,6 +100,10 @@ _       Clear all pending changes
 K       Show information about the entry under the cursor
 <C-s>   Show the status hover
 <Esc>   Clear multi-selection
+
+`h` can navigate above the anchor directory: at the leftmost column it opens
+the parent of the current root and keeps the previous root highlighted. `<BS>`
+still resets to the anchor.
 
 Visual mode:
 d       Cut selected lines (linewise selection only)

@@ -577,10 +577,45 @@ M.go_in = function(opts)
   M.open_file(meta.path, opts.close_on_file == true)
 end
 
+local function go_out_parent(explorer)
+  local root = explorer.branch[1]
+  if root == nil then return false end
+  local parent = util.parent(root)
+  if parent == nil or not util.is_absolute(parent) or util.norm(parent) == util.norm(root) then return false end
+
+  table.insert(explorer.branch, 1, parent)
+  explorer.depth_focus = 1
+
+  -- Create the new parent column before selecting the previous root in it.
+  -- Skipping branch sync keeps the old subtree even when a content filter
+  -- hides the previous root from its parent.
+  M.ensure_windows(explorer, { skip_sync = true })
+  local win = explorer.win_by_depth[1]
+  local view = explorer.views[util.norm(parent)]
+  if win ~= nil and view ~= nil and view.meta ~= nil then
+    local name = util.base(root)
+    for lnum, meta in ipairs(view.meta) do
+      if meta.name == name then
+        pcall(vim.api.nvim_win_set_cursor, win, { lnum, 0 })
+        view.cursor = { lnum, 0 }
+        break
+      end
+    end
+  end
+  return true
+end
+
+local function go_out_step(explorer)
+  if explorer.depth_focus > 1 then
+    explorer.depth_focus = explorer.depth_focus - 1
+    return true
+  end
+  return go_out_parent(explorer)
+end
+
 M.go_out = function()
   local explorer = get_explorer()
-  if explorer == nil or explorer.depth_focus <= 1 then return end
-  explorer.depth_focus = explorer.depth_focus - 1
+  if explorer == nil or not go_out_step(explorer) then return end
   M.ensure_windows(explorer)
   M.refresh_decorations(explorer)
   focus_window(explorer)
@@ -590,7 +625,7 @@ end
 M.go_out_plus = function()
   local explorer = get_explorer()
   if explorer == nil then return end
-  if explorer.depth_focus > 1 then explorer.depth_focus = explorer.depth_focus - 1 end
+  go_out_step(explorer)
   for index = explorer.depth_focus + 1, #explorer.branch do explorer.branch[index] = nil end
   M.ensure_windows(explorer)
   M.refresh_decorations(explorer)

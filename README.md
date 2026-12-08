@@ -112,6 +112,14 @@ require('filess').get_state()
 `:FilessStatus` and `filess.status()` show the status hover. Opening a file
 path selects that file in its parent directory.
 
+## Navigation
+
+`l` enters the directory under the cursor or opens a file, and `h` goes to the
+parent directory. When the focused column is already the leftmost one, `h` opens
+the parent of the anchor directory, so navigation can continue above the
+directory used to open the explorer. `H` does the same and trims the columns to
+the right. `<BS>` resets back to the anchor.
+
 ## Session restore
 
 By default filess remembers the last explorer layout while Neovim is running:
@@ -153,8 +161,7 @@ moves entries to `stdpath('data')/filess/trash`.
 the visible directory matches the post-sync state. `yy` copies it without
 removing the source. `p` pastes available entries into the focused directory.
 
-`<C-s>` opens a read-only, focusable status hover listing the clipboard and pending
-changes. It is drawn in front of the explorer columns and is sized from the
+`<C-s>` opens a read-only, focusable status hover listing the clipboard and pendingchanges. It is drawn in front of the explorer columns and is sized from the
 editor rather than the source window, so a short explorer window does not limit
 it. Press `<C-s>` again to focus it; `q`/`<Esc>` closes it. While unfocused, moving
 the cursor in the explorer closes it. It does not auto-open.

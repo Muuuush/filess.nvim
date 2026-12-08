@@ -1577,6 +1577,45 @@ do
   close(ex)
 end
 
+-- Going out above the anchor ------------------------------------------------
+section('go out above anchor')
+do
+  local base = new_root('gooutparent')
+  write_file(base .. '/one/two/leaf.txt', 'leaf')
+  local two = util.norm(base .. '/one/two')
+  local one = util.norm(base .. '/one')
+  local ex = open(two)
+  local ex_mod = require('filess.explorer')
+  check(ex.anchor == two and ex.branch[1] == two, 'anchor is the opened directory')
+
+  ex_mod.go_out()
+  check(ex.branch[1] == one and ex.depth_focus == 1, 'h opens the parent above the anchor')
+  check(ex.branch[2] == two, 'the previous root stays in the branch')
+  local parent_win = ex.win_by_depth[1]
+  local parent_view = ex.views[one]
+  check(parent_win ~= nil and parent_view ~= nil, 'parent column is shown')
+  local two_lnum = line_of(parent_view, 'two')
+  check(two_lnum ~= nil and vim.api.nvim_win_get_cursor(parent_win)[1] == two_lnum,
+    'parent column selects the previous root')
+
+  ex_mod.go_out()
+  check(ex.branch[1] == util.norm(base) and ex.depth_focus == 1, 'h can go above the new root')
+  check(ex.branch[2] == one and ex.branch[3] == two, 'the old branch is kept')
+  local base_view = ex.views[util.norm(base)]
+  local one_lnum = line_of(base_view, 'one')
+  check(vim.api.nvim_win_get_cursor(ex.win_by_depth[1])[1] == one_lnum,
+    'each new parent selects the directory below it')
+
+  ex_mod.reset(ex)
+  check(#ex.branch == 1 and ex.branch[1] == two, 'reset still returns to the anchor')
+  check(ex.depth_focus == 1, 'reset focuses the anchor')
+
+  ex_mod.go_out_plus()
+  check(#ex.branch == 1 and ex.branch[1] == one and ex.depth_focus == 1,
+    'go out plus can step above the anchor and trims the branch')
+  close(ex)
+end
+
 -- Binary preview must not feed embedded newlines to nvim_buf_set_lines --------
 section('binary preview')
 do
