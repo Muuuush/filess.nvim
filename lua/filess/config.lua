@@ -40,7 +40,8 @@ M.defaults = {
     toggle_incremental = '+',
     clear_clipboard = '-',
     clear_pending = '_',
-    status = 'K',
+    status = '<C-s>',
+    info = 'K',
     clear_selection = '<Esc>',
   },
 }

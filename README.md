@@ -1,8 +1,9 @@
 # filess.nvim
 
 A Neovim file explorer with mini.files-style columns, editable directory
-buffers, gutter icons, mouse support, an incremental cut/copy clipboard, a `K`
-status hover for clipboard and pending changes, and a remembered last layout.
+buffers, gutter icons, mouse support, an incremental cut/copy clipboard, a
+`<C-s>` status hover for clipboard and pending changes, a `K` entry info hover,
+and a remembered last layout.
 
 This is an independent plugin inspired by mini.files (MIT; see `NOTICE`).
 
@@ -79,7 +80,8 @@ require('filess').setup({
     toggle_incremental = '+',
     clear_clipboard = '-',
     clear_pending = '_',
-    status = 'K',
+    status = '<C-s>',
+    info = 'K',
     clear_selection = '<Esc>',
   },
 })
@@ -151,10 +153,10 @@ moves entries to `stdpath('data')/filess/trash`.
 the visible directory matches the post-sync state. `yy` copies it without
 removing the source. `p` pastes available entries into the focused directory.
 
-`K` opens a read-only, focusable status hover listing the clipboard and pending
+`<C-s>` opens a read-only, focusable status hover listing the clipboard and pending
 changes. It is drawn in front of the explorer columns and is sized from the
 editor rather than the source window, so a short explorer window does not limit
-it. Press `K` again to focus it; `q`/`<Esc>` closes it. While unfocused, moving
+it. Press `<C-s>` again to focus it; `q`/`<Esc>` closes it. While unfocused, moving
 the cursor in the explorer closes it. It does not auto-open.
 
 In the focused hover, `d` removes the clipboard entry under the cursor or
@@ -183,6 +185,15 @@ titles use `FilessStatusHeader`, linked to `Title`.
 
 `=` after pasting cut entries performs moves; unpasted cuts become deletions.
 Source files stay on disk until synchronization. The clipboard is session-scoped.
+
+## Entry info
+
+`K` opens a small floating window with the basic information of the entry under
+the cursor: path, type, size, creation time, modification time, and filetype.
+Directory sizes are calculated asynchronously with `du`, so the editor is not
+blocked. The hover is read-only and focusable; `q`/`<Esc>` closes it, and moving
+the cursor in the explorer closes it. Creation time depends on filesystem
+support; when it is unavailable the field shows `-`.
 
 ## System clipboard paths
 

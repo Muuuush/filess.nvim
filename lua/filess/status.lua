@@ -12,7 +12,7 @@ local ns_status = vim.api.nvim_create_namespace('filess_status')
 local delete_at_cursor
 -- Status is a focusable hover buffer modeled on
 -- vim.lsp.util.open_floating_preview. It is sized from the editor rather than
--- the source window; K focuses an open hover and q/Esc closes it.
+-- the source window; <C-s> focuses an open hover and q/Esc closes it.
 local hover = { buf = nil, win = nil, group = nil, explorer = nil, prev_win = nil, source_buf = nil }
 
 local function ensure(explorer)
@@ -217,7 +217,7 @@ end
 
 -- Internal hover opener modeled on vim.lsp.util.open_floating_preview, but
 -- sized from the editor instead of the source window. The result is a
--- read-only, focusable float: K focuses it when already open, q/Esc closes it.
+-- read-only, focusable float: <C-s> focuses it when already open, q/Esc closes it.
 local function open_hover(explorer, entries, actions)
   local show_icons = explorer.opts.content.icons ~= false and (#entries > 0 or #actions > 0)
   local border = explorer.opts.windows.border
@@ -336,6 +336,10 @@ M.hover = function(explorer)
     pcall(vim.api.nvim_set_current_win, existing_win)
     return existing_buf, existing_win
   end
+
+  -- Both hovers anchor near the cursor, so keep only one open at a time.
+  local ok_info, info = pcall(require, 'filess.info')
+  if ok_info then info.close(explorer) end
 
   clipboard.reconcile(explorer)
   return open_hover(explorer, clipboard.get_entries(explorer), pending_actions(explorer))

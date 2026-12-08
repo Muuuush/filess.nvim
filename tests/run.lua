@@ -138,7 +138,8 @@ do
   check(config.defaults.mappings.toggle_incremental == '+', 'incremental toggle defaults to +')
   check(config.defaults.mappings.clear_clipboard == '-', 'clipboard clear defaults to -')
   check(config.defaults.mappings.clear_pending == '_', 'clear pending defaults to _')
-  check(config.defaults.mappings.status == 'K', 'status hover defaults to K')
+  check(config.defaults.mappings.status == '<C-s>', 'status hover defaults to <C-s>')
+  check(config.defaults.mappings.info == 'K', 'entry info defaults to K')
   check(config.defaults.options.incremental_clipboard == false, 'incremental clipboard defaults to off')
   check(config.defaults.options.restore_session == true, 'session restore defaults to on')
   check(config.defaults.mappings.trim_left == '<' and config.defaults.mappings.trim_right == '>',
@@ -632,7 +633,7 @@ do
     'visual block d does not add clipboard entries')
   require('filess.view').on_edit(ex, view)
   show_status(ex)
-  check(ex.status.win ~= nil, 'K opens the status hover')
+  check(ex.status.win ~= nil, 'status hover opens')
   local text = status_text(ex)
   check(text:find('R ', 1, true) ~= nil, 'visual block edit lists renames')
   close(ex)
@@ -727,7 +728,7 @@ do
   check(ex.status.win == nil, 'copy no longer opens a persistent status window')
   show_status(ex)
   local copy_line = status_entry_line(ex)
-  check(copy_line ~= nil, 'K hover lists the copy entry')
+  check(copy_line ~= nil, 'status hover lists the copy entry')
   check(copy_line:find('%[copy%]') == nil, 'clipboard entry has no copy prefix')
   check(ex.clipboard.incremental == false, 'incremental clipboard is off by default')
   vim.api.nvim_feedkeys('+', 'x', false)
@@ -739,7 +740,7 @@ do
   select_name(ex, 'a.txt')
   require('filess.clipboard').copy(ex)
   show_status(ex)
-  check(require('filess.status').get_hover() ~= nil, 'K reopens the status hover')
+  check(require('filess.status').get_hover() ~= nil, 'status hover reopens')
 
   go_in(ex, 'dst')
   require('filess.clipboard').paste(ex)
@@ -833,11 +834,11 @@ do
   status.close(ex)
 
   local view = ex.views[root]
-  local k_mapped = false
+  local status_mapped = false
   for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(view.buf, 'n')) do
-    if mapping.lhs == 'K' then k_mapped = true end
+    if mapping.lhs == '<C-S>' then status_mapped = true end
   end
-  check(k_mapped, 'K is mapped to the status hover')
+  check(status_mapped, '<C-S> is mapped to the status hover')
   vim.api.nvim_buf_set_text(view.buf, 1, 0, 1, 1, { 'renamed' })
   require('filess.view').refresh_meta(ex, view)
   show_status(ex)
@@ -913,11 +914,70 @@ do
   status.refresh(ex)
   check(status.get_hover() == nil, 'edits do not reopen a closed status hover')
   show_status(ex)
-  check(status.get_hover() ~= nil, 'K can reopen the status hover')
+  check(status.get_hover() ~= nil, 'status hover can reopen')
   vim.cmd('doautocmd CursorMoved')
   vim.wait(20)
   check(status.get_hover() == nil, 'status hover closes when the cursor moves')
   status.close(ex)
+  close(ex)
+end
+
+-- Entry info hover -----------------------------------------------------------
+section('entry info hover')
+do
+  local root = new_root('entryinfo')
+  write_file(root .. '/a.lua', string.rep('x', 1500))
+  write_file(root .. '/dir/b.txt', 'b')
+  local ex = open(root)
+  local info = require('filess.info')
+  local view = ex.views[root]
+
+  focus_line(ex, view, 'a.lua')
+  info.hover(ex)
+  local buf, win = info.get_hover()
+  check(buf ~= nil and win ~= nil, 'K opens the entry info hover')
+  local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
+  local path_line = text:match('Path: ([^\n]+)')
+  check(path_line ~= nil and path_line:match('a%.lua$') ~= nil, 'info shows the entry path')
+  check(text:find('Type: file', 1, true) ~= nil, 'info shows the entry type')
+  local file_size = vim.uv.fs_stat(root .. '/a.lua').size
+  check(text:find('Size: 1.5 KiB', 1, true) ~= nil, 'info shows the human-readable size')
+  check(text:find(string.format('(%d bytes)', file_size), 1, true) ~= nil, 'info shows the exact size')
+  check(text:find('Created: ', 1, true) ~= nil, 'info shows the creation time')
+  check(text:match('Modified: %d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d') ~= nil,
+    'info shows the modification time')
+  check(text:find('Filetype: lua', 1, true) ~= nil, 'info shows the detected filetype')
+
+  local hover_win = select(2, info.get_hover())
+  local source_win = vim.api.nvim_get_current_win()
+  local hover_cfg = vim.api.nvim_win_get_config(hover_win)
+  check(hover_cfg.focusable == true, 'info hover is focusable')
+  check(hover_cfg.title ~= nil and hover_cfg.title[1][1] == ' Info ', 'info hover has an Info title')
+  info.hover(ex)
+  check(vim.api.nvim_get_current_win() == hover_win, 'calling info again focuses the hover')
+  vim.api.nvim_feedkeys('q', 'x', false)
+  vim.wait(20)
+  check(info.get_hover() == nil, 'q closes the info hover')
+  check(vim.api.nvim_get_current_win() == source_win, 'closing the info hover returns focus')
+
+  focus_line(ex, view, 'dir')
+  info.hover(ex)
+  buf = info.get_hover()
+  text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
+  check(text:find('Type: directory', 1, true) ~= nil, 'info labels directories')
+  check(text:find('Filetype: directory', 1, true) ~= nil, 'info uses directory as the directory filetype')
+  check(text:find('Size: ', 1, true) ~= nil, 'info shows a directory size line')
+  vim.cmd('doautocmd CursorMoved')
+  vim.wait(20)
+  check(info.get_hover() == nil, 'info hover closes when the cursor moves')
+
+  local k_info, ctrl_s_status = false, false
+  for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(view.buf, 'n')) do
+    if mapping.lhs == 'K' then k_info = true end
+    if mapping.lhs == '<C-S>' then ctrl_s_status = true end
+  end
+  check(k_info, 'K is mapped to the entry info hover')
+  check(ctrl_s_status, '<C-S> is mapped to the status hover')
   close(ex)
 end
 

@@ -21,6 +21,7 @@ local highlights = {
   FilessClipboardCut = { link = 'DiffDelete' },
   FilessClipboardCopy = { link = 'DiffAdd' },
   FilessStatusHeader = { link = 'Title' },
+  FilessInfoKey = { link = 'Title' },
 }
 
 local function define_highlights()
@@ -69,6 +70,8 @@ M.setup = function(opts)
           state.remove_explorer(tabpage)
           local ok_status, status = pcall(require, 'filess.status')
           if ok_status then status.close(explorer) end
+          local ok_info, info = pcall(require, 'filess.info')
+          if ok_info then info.close(explorer) end
           if explorer.augroup ~= nil then pcall(vim.api.nvim_del_augroup_by_id, explorer.augroup) end
           require('filess.view').cleanup(explorer)
         end

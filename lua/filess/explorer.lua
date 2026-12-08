@@ -796,6 +796,8 @@ M.close = function(opts)
   explorer.closing = true
   local ok_status, status = pcall(require, 'filess.status')
   if ok_status then status.close(explorer) end
+  local ok_info, info = pcall(require, 'filess.info')
+  if ok_info then info.close(explorer) end
 
   close_preview(explorer)
   for depth, win in pairs(explorer.win_by_depth) do
