@@ -56,7 +56,7 @@ M.refresh = function(explorer, view)
         local diagnostic = diagnostics.get(meta.path, buffers)
         if diagnostic ~= nil then
           chunks[#chunks + 1] = {
-            string.format(' %s %d', diagnostic.icon, diagnostic.count),
+            string.format(' %d%s', diagnostic.count, diagnostic.icon),
             diagnostic.hl,
           }
         end
