@@ -1,24 +1,24 @@
 # filess.nvim
 
-A Neovim file explorer with mini.files-style columns, editable directory
-buffers, gutter icons, mouse support, an incremental cut/copy clipboard, a
-`<C-s>` status hover for clipboard and pending changes, a `K` entry info hover,
-LSP diagnostic counts, Git status decorations, and a remembered last layout.
+> **Warning**
+>
+> This is a personal "vibe coding" project. The API is not guaranteed to be
+> stable, and breaking changes may happen at any time.
 
-This is an independent plugin inspired by mini.files (MIT; see `NOTICE`).
+A Neovim file explorer inspired by mini.files: Miller columns, editable
+directory buffers, gutter icons, mouse support, an incremental cut/copy
+clipboard, status and entry-info hovers, LSP diagnostic counts, Git status, and
+a remembered layout. See `doc/filess.txt` for the full reference.
 
 ## Requirements
 
 - Neovim 0.10+
-- Neovim 0.11+ for LSP file-operation notifications
-- Neovim 0.12+ for `vim.pack`
-- Optional `git` executable for Git status decorations
-- Optional `mini.icons` or `nvim-web-devicons`
+- Optional: `git` for Git status, `mini.icons` or `nvim-web-devicons` for icons
 - Nerd Font and `mouse=a` recommended
 
 ## Install
 
-`lazy.nvim`:
+lazy.nvim:
 
 ```lua
 {
@@ -32,9 +32,7 @@ This is an independent plugin inspired by mini.files (MIT; see `NOTICE`).
 `vim.pack` (Neovim 0.12+):
 
 ```lua
-vim.pack.add({
-  'https://github.com/Muuuush/filess.nvim',
-})
+vim.pack.add({ 'https://github.com/Muuuush/filess.nvim' })
 require('filess').setup()
 ```
 
@@ -93,9 +91,7 @@ require('filess').setup({
 ## Usage
 
 ```vim
-:Filess
-:Filess /path/to/directory
-:Filess /path/to/file
+:Filess [path]
 :FilessClose
 :FilessToggle
 :FilessSync
@@ -112,162 +108,65 @@ require('filess').refresh()
 require('filess').get_state()
 ```
 
-`:FilessStatus` and `filess.status()` show the status hover. Opening a file
-path selects that file in its parent directory.
+## Mappings
 
-## Navigation
+| Key | Action |
+| --- | --- |
+| `q` | Close the explorer |
+| `l` / `L` | Enter directory or open file / also close |
+| `h` / `H` | Go out / go out and trim the right side |
+| `<` / `>` | Trim columns |
+| `<BS>` | Reset to the anchor directory |
+| `=` | Synchronize pending changes |
+| `R` | Refresh from disk |
+| `dd` / `yy` / `p` | Cut / copy / paste entries |
+| `+` / `-` / `_` | Toggle incremental mode / clear clipboard / clear pending |
+| `K` | Entry info hover |
+| `<C-s>` | Clipboard and pending-changes hover |
+| `<Esc>` | Clear selection |
 
-`l` enters the directory under the cursor or opens a file, and `h` goes to the
-parent directory. When the focused column is already the leftmost one, `h` opens
-the parent of the anchor directory, so navigation can continue above the
-directory used to open the explorer. `H` does the same and trims the columns to
-the right. `<BS>` resets back to the anchor.
+In linewise Visual mode, `d` and `y` cut/copy selected entries. Character and
+block selections keep native editing, so block edits can rename several names
+at once.
 
-## Session restore
+## Editing
 
-By default filess remembers the last explorer layout while Neovim is running:
-open columns, the focused column, and per-column cursor and scroll positions.
-Closing the explorer keeps it in memory; quitting Neovim discards it, so a
-restart starts fresh.
+Directory buffers contain only names; per-line identity lives in extmarks.
 
-Opening with no path (`:Filess`, `require('filess').open()`, or toggle) restores
-that layout when the working directory is unchanged and the saved directories
-still exist; otherwise it falls back to the current directory. Explicit paths
-(`:Filess /path`) always open the requested path instead of the saved layout.
-To disable remembering, set `options.restore_session = false`.
+- Add `name` to create a file, `name/` to create a directory.
+- Add `dir/file.txt` or `dir/nested/` for nested entries.
+- Edit a name to rename; remove a line to delete.
+- Copy/cut a line and paste it into another directory.
+- Existing targets are never overwritten. Deletes are permanent by default;
+  `permanent_delete = false` moves them to `stdpath('data')/filess/trash`.
 
-## Buffer editing
+## Clipboard and hovers
 
-Directory buffers contain only file names; per-line identity is stored in
-extmarks. Editing a line renames, deleting it deletes, and adding lines creates
-files or directories.
+`dd` cuts an entry and hides its line, `yy` copies, and `p` pastes. Pressing `u`
+restores a hidden cut line and cancels that cut; multi-line cuts are one undo
+step. `<C-s>` shows the clipboard and pending changes, and `K` shows entry
+info. Paths are shown relative to the Git root or working directory. The cut
+and copy operations also export paths to the `+` register.
 
-- Create a file: add `name.txt`
-- Create a directory: add `name/`
-- Create nested entries: `dir/file.txt` or `dir/nested/`
-- Rename: edit the filename
-- Delete: remove the line
-- Copy/move: copy or cut a line and paste it into another directory
+## Diagnostics and Git
 
-Visual line mode (`V`) `d`/`y` cuts/copies files. Character and block
-selections (`v`, `<C-v>`) keep native `d`/`y`, so block edits can rename
-several names at once.
+Files show the most severe LSP diagnostic as an icon and count: error overrides
+warning, warning overrides information, information overrides hint. Git entries
+show `M`, `A`, `D`, `R`, `C`, `T`, `U`, or `?`; directories aggregate their
+children, and ignored entries are dimmed. Both are refreshed on `R`, after
+synchronization, on `:write`, on focus, and on `:cd`.
 
-Press `=` to synchronize. Only deletions ask for confirmation by default
-(`confirm_delete_only = false` confirms every sync). Existing targets are never
-overwritten. Deletions are permanent unless `permanent_delete = false`, which
-moves entries to `stdpath('data')/filess/trash`.
+Disable them with `content.diagnostics = false` and `content.git = false`.
+Highlight groups are listed in `doc/filess.txt`.
 
-## Clipboard and status hover
+## Icons, mouse, session
 
-`dd` cuts the current entry and removes it from the explorer immediately, so
-the visible directory matches the post-sync state. `yy` copies it without
-removing the source. Pressing `u` restores the hidden source line and cancels
-that cut; for multi-line cuts one undo restores every hidden line. `p` pastes
-available entries into the focused directory.
-
-`<C-s>` opens a read-only, focusable status hover listing the clipboard and pendingchanges. It is drawn in front of the explorer columns and is sized from the
-editor rather than the source window, so a short explorer window does not limit
-it. Press `<C-s>` again to focus it; `q`/`<Esc>` closes it. While unfocused, moving
-the cursor in the explorer closes it. It does not auto-open.
-
-In the focused hover, `d` removes the clipboard entry under the cursor or
-reverts the pending change under the cursor. Clearing clipboard or pending
-entries does not close the hover; an empty status can still be opened. `:FilessStatus`/`filess.status()` show the same hover.
-
-Pending changes use the short prefixes `N` (new), `R` (rename), `C` (copy),
-`M` (move), and `D` (delete). Two-path actions use a second line. Both section
-titles use `FilessStatusHeader`, linked to `Title`.
-
-- Clipboard entries are shown without `cut`/`copy` text prefixes. Their
-  highlight identifies them; pending actions have no status highlight.
-- Pending actions and clipboard entries show file icons.
-- `+` toggles incremental mode (default off). On: entries accumulate across
-  directories. Off: each cut/copy replaces the previous batch.
-- `-` clears the clipboard entries. Pending file changes stay until they are
-  cleared or synchronized.
-- `_` clears all pending changes: buffer edits are discarded, cut sources are
-  restored, and pasted copy/move targets are removed. Copy-only clipboard
-  entries remain reusable.
-- Removing a cut from the clipboard only forgets the clipboard item; its pending
-  move or delete remains. Use `_` to clear all pending changes.
-- Paths are relative to the project root (Git root, otherwise the working
-  directory); paths outside stay absolute. Long paths wrap in the hover.
-- The hover uses `windows.width_status` and `windows.border`.
-
-`=` after pasting cut entries performs moves; unpasted cuts become deletions.
-Source files stay on disk until synchronization. The clipboard is session-scoped.
-
-## Entry info
-
-`K` opens a small floating window with the basic information of the entry under
-the cursor: path, type, size, creation time, modification time, and filetype.
-Directory sizes are scanned incrementally in the background, so the number grows
-about every 0.5 seconds while the editor stays responsive. Only one scan runs at
-a time; closing the hover stops it. The hover is read-only and focusable; `q`/`<Esc>` closes it, and
-moving the cursor in the explorer closes it. Creation time depends on filesystem
-support; when it is unavailable the field shows `-`.
-
-## System clipboard paths
-
-Cut and copy also export existing paths to the `+` register, one per line,
-relative to the project root when possible. In incremental mode the register
-holds the latest operation's paths while the filess clipboard keeps
-accumulating. New entries must be synchronized before they can be exported.
-
-## LSP file operations
-
-When a client supports file operations, synchronization sends `will*` requests
-and `did*` notifications for creates, deletes, and renames. Set
-`options.lsp_timeout = 0` to disable this.
-
-## Diagnostics and Git status
-
-Entries show extra information after their names, both in explorer columns and
-in the directory preview. Both features are on by default; disable them with
-`content.diagnostics = false` and `content.git = false`.
-
-Diagnostics: the most severe level with diagnostics is shown as an icon and a
-count. Errors override warnings, warnings override information, and information
-overrides hints. Diagnostics come from Neovim's diagnostic cache, so only files
-known to Neovim are considered.
-
-Git: entries show a single status letter (`M` modified, `A` added, `D` deleted,
-`R` renamed, `C` copied, `T` type changed, `U` conflict, `?` untracked).
-Directories aggregate the status of their changed children. Ignored files and
-directories are dimmed. Status refreshes on `R`, after synchronization, on
-`:write`, when the editor regains focus, and on `:cd`. Reading is asynchronous,
-so large repositories do not block the UI.
-
-Highlight groups: `FilessDiagnosticError`, `FilessDiagnosticWarn`,
-`FilessDiagnosticInfo`, `FilessDiagnosticHint`, `FilessGitAdded`,
-`FilessGitModified`, `FilessGitDeleted`, `FilessGitRenamed`,
-`FilessGitCopied`, `FilessGitUntracked`, `FilessGitConflict`, and
-`FilessGitIgnored`.
-
-## Icons and status column
-
-Icons are extmark signs in a one-cell gutter wrapped by a clickable
-`statuscolumn`:
-
-```vim
-set statuscolumn=%@v:lua.FilessGutterClick@%s
-```
-
-Providers: `mini.icons`, then `nvim-web-devicons`, then built-in fallbacks.
-Set `content.icons = false` to disable icons.
-
-## Mouse
-
-- Single click: select/focus
-- Double click directory: enter
-- Double click file: open
-- Click parent column: go back
-- Ctrl+click: toggle selection
-- Shift+click: range selection
-- Right click: native `PopUp` menu with Open/Cut/Copy/Paste/Rename/Delete/
-  New File/New Folder; default menu entries return when leaving the buffer
-- Gutter click: same as row click
+- Icons use a clickable one-cell `statuscolumn`; set `content.icons = false` to
+  disable them.
+- Mouse: click selects, double click opens, parent-column click goes back,
+  Ctrl/Shift click toggles/ranges, right click opens the native `PopUp` menu.
+- The last layout is remembered while Neovim runs. Set
+  `options.restore_session = false` to disable it.
 
 ## License
 
