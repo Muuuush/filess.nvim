@@ -13,6 +13,18 @@ local highlights = {
   FilessSignColumn = { link = 'SignColumn' },
   FilessCursorLineSign = { link = 'CursorLineSign' },
   FilessSelected = { link = 'Visual' },
+  FilessDiagnosticError = { link = 'DiagnosticError' },
+  FilessDiagnosticWarn = { link = 'DiagnosticWarn' },
+  FilessDiagnosticInfo = { link = 'DiagnosticInfo' },
+  FilessDiagnosticHint = { link = 'DiagnosticHint' },
+  FilessGitAdded = { link = 'Added' },
+  FilessGitModified = { link = 'DiagnosticWarn' },
+  FilessGitDeleted = { link = 'Removed' },
+  FilessGitRenamed = { link = 'Special' },
+  FilessGitCopied = { link = 'Special' },
+  FilessGitUntracked = { link = 'Added' },
+  FilessGitConflict = { link = 'DiagnosticError' },
+  FilessGitIgnored = { link = 'Comment' },
   FilessFileIcon = { link = 'Normal' },
   FilessDirIcon = { link = 'Directory' },
   FilessDirOpenIcon = { link = 'Directory' },
@@ -53,6 +65,11 @@ M.setup = function(opts)
 
   local ok_mouse, mouse = pcall(require, 'filess.mouse')
   if ok_mouse then mouse.setup_menu() end
+
+  local ok_diagnostics, diagnostics = pcall(require, 'filess.diagnostics')
+  if ok_diagnostics then diagnostics.setup() end
+  local ok_git, git = pcall(require, 'filess.git')
+  if ok_git then git.setup() end
 
   local filess_group = vim.api.nvim_create_augroup('FilessGlobal', { clear = true })
   vim.api.nvim_create_autocmd({ 'BufEnter', 'MenuPopup' }, {

@@ -793,6 +793,8 @@ M.refresh = function(explorer, opts)
   local ok_clipboard, clipboard = pcall(require, 'filess.clipboard')
   if ok_clipboard then clipboard.reconcile(explorer) end
   M.ensure_windows(explorer)
+  local ok_git, git = pcall(require, 'filess.git')
+  if ok_git then git.refresh(explorer, true) end
   M.update_preview(explorer)
   local ok_status, status = pcall(require, 'filess.status')
   if ok_status then status.refresh(explorer) end

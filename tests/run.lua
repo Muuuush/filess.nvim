@@ -142,6 +142,8 @@ do
   check(config.defaults.mappings.info == 'K', 'entry info defaults to K')
   check(config.defaults.options.incremental_clipboard == false, 'incremental clipboard defaults to off')
   check(config.defaults.options.restore_session == true, 'session restore defaults to on')
+  check(config.defaults.content.git == true, 'git decorations default to on')
+  check(config.defaults.content.diagnostics == true, 'diagnostic decorations default to on')
   check(config.defaults.mappings.trim_left == '<' and config.defaults.mappings.trim_right == '>',
     'trim mappings default to < and >')
   check(config.defaults.mappings.reset == '<BS>', 'reset defaults to Backspace')
@@ -1941,6 +1943,126 @@ do
 
   state.config.options.restore_session = original_restore
   session.clear()
+end
+
+-- Git status and diagnostic decorations --------------------------------------
+section('git and diagnostics decorations')
+do
+  local git = require('filess.git')
+
+  local parsed = git._parse('/repo', 'M  sub/mod.txt\0?? new.txt\0!! cache/\0R  renamed.txt\0old.txt\0')
+  check(parsed.files['/repo/sub/mod.txt'] == 'M', 'parser reads modified files')
+  check(parsed.files['/repo/new.txt'] == '?', 'parser reads untracked files')
+  check(parsed.files['/repo/renamed.txt'] == 'R', 'parser reads renames')
+  check(parsed.ignored_dirs['/repo/cache'] == true, 'parser reads ignored directories')
+  check(parsed.dirs['/repo/sub'] == 'M', 'status bubbles up to parent directories')
+
+  local root = new_root('decorations')
+  write_file(root .. '/sub/mod.txt', 'mod')
+  write_file(root .. '/clean.txt', 'clean')
+  write_file(root .. '/.gitignore', 'ignored.txt\nignored-dir/\n')
+  local has_git = vim.fn.executable('git') == 1
+  if has_git then
+    vim.fn.system({ 'git', '-C', root, 'init', '-q' })
+    vim.fn.system({ 'git', '-C', root, 'config', 'user.email', 'test@example.com' })
+    vim.fn.system({ 'git', '-C', root, 'config', 'user.name', 'test' })
+    vim.fn.system({ 'git', '-C', root, 'add', '-A' })
+    vim.fn.system({ 'git', '-C', root, '-c', 'commit.gpgsign=false', 'commit', '-qm', 'init' })
+    write_file(root .. '/sub/mod.txt', 'changed')
+    write_file(root .. '/new.txt', 'new')
+    write_file(root .. '/ignored.txt', 'ignored')
+    write_file(root .. '/ignored-dir/inside.txt', 'inside')
+  end
+
+  local ex = open(root)
+  local view = ex.views[root]
+  local decor_ns = vim.api.nvim_get_namespaces()['filess_decor']
+
+  local function extmarks_at(lnum)
+    return vim.api.nvim_buf_get_extmarks(view.buf, decor_ns, { lnum - 1, 0 }, { lnum - 1, -1 },
+      { details = true, hl_name = true })
+  end
+  local function virt_text_for(name)
+    local lnum = line_of(view, name)
+    if lnum == nil then return nil end
+    for _, mark in ipairs(extmarks_at(lnum)) do
+      local details = mark[4]
+      if details ~= nil and details.virt_text ~= nil then
+        local text = ''
+        for _, chunk in ipairs(details.virt_text) do text = text .. chunk[1] end
+        return text
+      end
+    end
+    return nil
+  end
+  local function hl_for(name)
+    local lnum = line_of(view, name)
+    if lnum == nil then return nil end
+    for _, mark in ipairs(extmarks_at(lnum)) do
+      local details = mark[4]
+      if details ~= nil and details.hl_group ~= nil then return details.hl_group end
+    end
+    return nil
+  end
+
+  if has_git then
+    vim.wait(3000, function()
+      local text = virt_text_for('sub')
+      return text ~= nil and text:find('M', 1, true) ~= nil
+    end)
+    local sub_text = virt_text_for('sub')
+    check(sub_text ~= nil and sub_text:find('M', 1, true) ~= nil,
+      'git status is aggregated onto the containing directory')
+    local new_text = virt_text_for('new.txt')
+    check(new_text ~= nil and new_text:find('?', 1, true) ~= nil, 'untracked files show a question mark')
+    check(hl_for('ignored.txt') == 'FilessGitIgnored', 'ignored files are dimmed')
+    check(hl_for('ignored-dir') == 'FilessGitIgnored', 'ignored directories are dimmed')
+    check(virt_text_for('clean.txt') == nil, 'clean files have no git decoration')
+  else
+    print('skip git integration checks: git executable not found')
+  end
+
+  local diag_path = root .. '/clean.txt'
+  local diag_buf = vim.fn.bufadd(diag_path)
+  vim.fn.bufload(diag_buf)
+  local diag_ns = vim.api.nvim_create_namespace('filess_test_diagnostics')
+  local severity = vim.diagnostic.severity
+  local function set_diags(list)
+    vim.diagnostic.set(diag_ns, diag_buf, list)
+    require('filess.decor').refresh(ex, view)
+  end
+
+  set_diags({ { lnum = 0, col = 0, severity = severity.INFO, message = 'info' } })
+  local text = virt_text_for('clean.txt') or ''
+  check(text:find('󰋽', 1, true) ~= nil and text:find('1', 1, true) ~= nil,
+    'information diagnostics show their icon and count')
+
+  set_diags({
+    { lnum = 0, col = 0, severity = severity.INFO, message = 'info' },
+    { lnum = 0, col = 1, severity = severity.WARN, message = 'warn' },
+  })
+  text = virt_text_for('clean.txt') or ''
+  check(text:find('󰀪', 1, true) ~= nil and text:find('󰋽', 1, true) == nil,
+    'warnings override information')
+
+  set_diags({
+    { lnum = 0, col = 0, severity = severity.ERROR, message = 'error one' },
+    { lnum = 0, col = 1, severity = severity.ERROR, message = 'error two' },
+    { lnum = 0, col = 2, severity = severity.WARN, message = 'warn' },
+  })
+  text = virt_text_for('clean.txt') or ''
+  check(text:find('󰅚', 1, true) ~= nil and text:find('2', 1, true) ~= nil
+    and text:find('󰀪', 1, true) == nil, 'errors override warnings and count errors')
+
+  ex.opts.content.diagnostics = false
+  require('filess.decor').refresh(ex, view)
+  check(virt_text_for('clean.txt') == nil, 'content.diagnostics = false disables diagnostics')
+  ex.opts.content.diagnostics = true
+
+  vim.diagnostic.reset(diag_ns, diag_buf)
+  require('filess.decor').refresh(ex, view)
+  check(virt_text_for('clean.txt') == nil, 'removing diagnostics clears the decoration')
+  close(ex)
 end
 
 print('')

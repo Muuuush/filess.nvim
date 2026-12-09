@@ -2,7 +2,9 @@ filess	filess.txt	/*filess*
 filess-api	filess.txt	/*filess-api*
 filess-clipboard	filess.txt	/*filess-clipboard*
 filess-commands	filess.txt	/*filess-commands*
+filess-diagnostics	filess.txt	/*filess-diagnostics*
 filess-editing	filess.txt	/*filess-editing*
+filess-git	filess.txt	/*filess-git*
 filess-icons	filess.txt	/*filess-icons*
 filess-info	filess.txt	/*filess-info*
 filess-license	filess.txt	/*filess-license*

@@ -3,7 +3,7 @@
 A Neovim file explorer with mini.files-style columns, editable directory
 buffers, gutter icons, mouse support, an incremental cut/copy clipboard, a
 `<C-s>` status hover for clipboard and pending changes, a `K` entry info hover,
-and a remembered last layout.
+LSP diagnostic counts, Git status decorations, and a remembered last layout.
 
 This is an independent plugin inspired by mini.files (MIT; see `NOTICE`).
 
@@ -12,6 +12,7 @@ This is an independent plugin inspired by mini.files (MIT; see `NOTICE`).
 - Neovim 0.10+
 - Neovim 0.11+ for LSP file-operation notifications
 - Neovim 0.12+ for `vim.pack`
+- Optional `git` executable for Git status decorations
 - Optional `mini.icons` or `nvim-web-devicons`
 - Nerd Font and `mouse=a` recommended
 
@@ -62,6 +63,8 @@ require('filess').setup({
     filter = nil,
     sort = nil,
     icons = true,
+    diagnostics = true,
+    git = true,
   },
   mappings = {
     close = 'q',
@@ -215,6 +218,30 @@ accumulating. New entries must be synchronized before they can be exported.
 When a client supports file operations, synchronization sends `will*` requests
 and `did*` notifications for creates, deletes, and renames. Set
 `options.lsp_timeout = 0` to disable this.
+
+## Diagnostics and Git status
+
+Entries show extra information after their names. Both features are on by
+default; disable them with `content.diagnostics = false` and `content.git =
+false`.
+
+Diagnostics: the most severe level with diagnostics is shown as an icon and a
+count. Errors override warnings, warnings override information, and information
+overrides hints. Diagnostics come from Neovim's diagnostic cache, so only files
+known to Neovim are considered.
+
+Git: entries show a single status letter (`M` modified, `A` added, `D` deleted,
+`R` renamed, `C` copied, `T` type changed, `U` conflict, `?` untracked).
+Directories aggregate the status of their changed children. Ignored files and
+directories are dimmed. Status refreshes on `R`, after synchronization, on
+`:write`, when the editor regains focus, and on `:cd`. Reading is asynchronous,
+so large repositories do not block the UI.
+
+Highlight groups: `FilessDiagnosticError`, `FilessDiagnosticWarn`,
+`FilessDiagnosticInfo`, `FilessDiagnosticHint`, `FilessGitAdded`,
+`FilessGitModified`, `FilessGitDeleted`, `FilessGitRenamed`,
+`FilessGitCopied`, `FilessGitUntracked`, `FilessGitConflict`, and
+`FilessGitIgnored`.
 
 ## Icons and status column
 

@@ -3,7 +3,9 @@
 ==============================================================================
                                                             *filess* *filess.nvim*
 filess.nvim is a Miller-column file explorer. Directory buffers are editable:
-create, rename, delete, copy, and move entries with normal buffer edits.
+create, rename, delete, copy, and move entries with normal buffer edits. Entry
+names show LSP diagnostic counts and Git status; Git-ignored entries are
+dimmed.
 
 This is an independent plugin. It is not a fork of mini.files, but portions of
 its implementation were used as a reference and adapted (MIT).
@@ -33,6 +35,8 @@ Setup ~
       filter = nil,
       sort = nil,
       icons = true,
+      diagnostics = true,
+      git = true,
     },
   })
 <
@@ -204,6 +208,38 @@ it, and moving the cursor in the explorer closes it. Creation time depends on
 filesystem support and shows `-` when unavailable.
 
 ==============================================================================
+                                                           *filess-diagnostics*
+Diagnostics ~
+Each file shows the most severe LSP diagnostic level as an icon and a count
+after its name. Errors override warnings, warnings override information, and
+information overrides hints. Diagnostics are read from Neovim's diagnostic
+cache for open buffers; files without cached diagnostics show nothing. Set
+`content.diagnostics = false` to disable the decoration.
+
+The icon and count use `FilessDiagnosticError`, `FilessDiagnosticWarn`,
+`FilessDiagnosticInfo`, and `FilessDiagnosticHint`, each linked to the matching
+`Diagnostic*` highlight group.
+
+==============================================================================
+                                                                 *filess-git*
+Git status ~
+Entries show a single status letter after their name:
+
+  M  modified       A  added         D  deleted
+  R  renamed        C  copied        T  type changed
+  U  conflict       ?  untracked
+
+Directories aggregate the status of changed children. Ignored files and
+directories are dimmed with `FilessGitIgnored` (linked to `Comment`). Status is
+read asynchronously per repository and refreshes on `R`, after synchronization,
+on `:write`, on `FocusGained`, and on `:cd`. Set `content.git = false` to
+disable it.
+
+Status letters use `FilessGitAdded`, `FilessGitModified`, `FilessGitDeleted`,
+`FilessGitRenamed`, `FilessGitCopied`, `FilessGitUntracked`, and
+`FilessGitConflict`.
+
+==============================================================================
                                                                   *filess-mouse*
 Mouse ~
 - Single click: select / focus
@@ -265,6 +301,10 @@ options.restore_session    Remember the last explorer layout while Neovim is
 content.filter             Predicate for shown entries.
 content.sort               Sort function for entries.
 content.icons              Whether to show gutter icons.
+content.diagnostics        Show LSP diagnostic icon and count after names.
+                           Default true. See |filess-diagnostics|.
+content.git                Show Git status letters and dim ignored entries.
+                           Default true. See |filess-git|.
 
 ==============================================================================
                                                                  *filess-limits*

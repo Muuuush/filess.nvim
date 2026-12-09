@@ -77,6 +77,8 @@ end
 M.decorate = function(explorer, view)
   local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
   if ok then statuscolumn.refresh(explorer, view) end
+  local ok_decor, decor = pcall(require, 'filess.decor')
+  if ok_decor then decor.refresh(explorer, view) end
 end
 
 M.refresh = function(explorer, view, opts)
@@ -229,6 +231,8 @@ M.ensure = function(explorer, path)
 
   util.event('FilessBufferCreate', { buf_id = buf, win_id = vim.fn.bufwinid(buf) })
   M.refresh(explorer, view)
+  local ok_git, git = pcall(require, 'filess.git')
+  if ok_git then git.ensure(explorer, path) end
   return view
 end
 

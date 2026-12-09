@@ -5,6 +5,8 @@ M.defaults = {
     filter = nil,
     sort = nil,
     icons = true,
+    diagnostics = true,
+    git = true,
   },
   windows = {
     max_number = math.huge,
