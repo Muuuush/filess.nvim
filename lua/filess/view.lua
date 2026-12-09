@@ -161,6 +161,10 @@ M.on_edit = function(explorer, view)
   if view.synced_tick == tick then return end
   view.edited = true
   M.refresh_meta(explorer, view)
+  -- Undo can restore a hidden cut source or remove a pasted target; keep the
+  -- pending clipboard state in sync with the visible lines.
+  local ok_clipboard, clipboard = pcall(require, 'filess.clipboard')
+  if ok_clipboard then clipboard.on_view_edited(explorer, view) end
   M.decorate(explorer, view)
   local ok, explorer_mod = pcall(require, 'filess.explorer')
   if ok then
@@ -202,11 +206,11 @@ M.ensure = function(explorer, path)
   state.register_view(buf, explorer, view)
 
   local group = vim.api.nvim_create_augroup('FilessView' .. buf, { clear = true })
-  vim.api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI', 'InsertLeave' }, {
-    group = group,
-    buffer = buf,
-    callback = function()
-      if view.pending_edit then return end
+  -- Buffer attach fires for every change, including undo and API edits, unlike
+  -- TextChanged which is skipped for undo of programmatic line removals.
+  vim.api.nvim_buf_attach(buf, false, {
+    on_lines = function()
+      if not is_valid_buf(buf) or view.pending_edit then return end
       view.pending_edit = true
       vim.schedule(function()
         view.pending_edit = false
@@ -286,12 +290,24 @@ M.insert_line = function(explorer, view, line, is_dir, path_id)
   return target
 end
 
-M.delete_lines = function(explorer, view, lnums)
+M.delete_lines = function(explorer, view, lnums, opts)
   if not is_valid_buf(view.buf) or #lnums == 0 then return end
+  opts = opts or {}
   table.sort(lnums, function(a, b) return a > b end)
-  for _, lnum in ipairs(lnums) do
+  local function remove_line(lnum)
     if lnum >= 1 and lnum <= vim.api.nvim_buf_line_count(view.buf) then
       vim.api.nvim_buf_set_lines(view.buf, lnum - 1, lnum, false, {})
+    end
+  end
+  for index, lnum in ipairs(lnums) do
+    if opts.join_undo then
+      -- Join separate deletions into one undo block (e.g. a multi-line cut).
+      vim.api.nvim_buf_call(view.buf, function()
+        if index > 1 then pcall(vim.cmd, 'undojoin') end
+        remove_line(lnum)
+      end)
+    else
+      remove_line(lnum)
     end
   end
   view.edited = true

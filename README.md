@@ -162,7 +162,9 @@ moves entries to `stdpath('data')/filess/trash`.
 
 `dd` cuts the current entry and removes it from the explorer immediately, so
 the visible directory matches the post-sync state. `yy` copies it without
-removing the source. `p` pastes available entries into the focused directory.
+removing the source. Pressing `u` restores the hidden source line and cancels
+that cut; for multi-line cuts one undo restores every hidden line. `p` pastes
+available entries into the focused directory.
 
 `<C-s>` opens a read-only, focusable status hover listing the clipboard and pendingchanges. It is drawn in front of the explorer columns and is sized from the
 editor rather than the source window, so a short explorer window does not limit

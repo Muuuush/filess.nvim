@@ -99,6 +99,7 @@ local function add_entries(explorer, items, op)
         pending_cut.line = item.line
         pending_cut.source_buf = item.view.buf
         pending_cut.source_dir = item.view.path
+        pending_cut.source_instance = meta.instance_id
         pending_cut.batch = batch
         table.insert(clipboard.entries, pending_cut)
         added = added + 1
@@ -113,6 +114,7 @@ local function add_entries(explorer, items, op)
           line = item.line,
           source_buf = item.view.buf,
           source_dir = item.view.path,
+          source_instance = meta.instance_id,
           batch = batch,
         }
         if op == 'cut' then entry.pasted = false end
@@ -145,11 +147,13 @@ local function hide_cut_sources(explorer, items)
   end
   for view, lnums in pairs(by_view) do
     if #lnums > 0 and view_mod.is_valid_buf(view.buf) then
-      -- Hiding a cut is a pending-state operation, not an undoable text edit.
-      local undolevels = vim.bo[view.buf].undolevels
-      vim.bo[view.buf].undolevels = -1
-      local ok, err = pcall(view_mod.delete_lines, explorer, view, lnums)
-      vim.bo[view.buf].undolevels = undolevels
+      -- Hiding a cut is an undoable edit. Start a fresh undo block so `u`
+      -- restores exactly this cut; the clipboard state then follows in
+      -- on_view_edited().
+      pcall(vim.api.nvim_buf_call, view.buf, function()
+        vim.cmd('let &undolevels = &undolevels')
+      end)
+      local ok, err = pcall(view_mod.delete_lines, explorer, view, lnums, { join_undo = true })
       if not ok then
         util.notify('filess: cannot hide cut source: ' .. tostring(err), vim.log.levels.WARN)
       end
@@ -502,6 +506,71 @@ M.reconcile = function(explorer)
     refresh_status(explorer)
     refresh_decor(explorer)
   end
+end
+
+-- Called after an explorer buffer edit and its meta refresh. Undoing a cut
+-- restores its hidden source line, which cancels the pending cut. Undoing a
+-- pasted target line makes the cut available for another paste.
+M.on_view_edited = function(explorer, view)
+  explorer = explorer or state.active()
+  if explorer == nil or view == nil or not view_mod.is_valid_buf(view.buf) then return false end
+  local clipboard = ensure(explorer)
+  local changed = false
+
+  local function reconcile(list)
+    for index = #list, 1, -1 do
+      local entry = list[index]
+      if entry.op == 'cut' then
+        if entry.source_buf == view.buf and entry.path_id ~= nil then
+          -- Compare the line instance, not just the path id: a pasted copy can
+          -- leave another visible line with the same path id.
+          local restored = false
+          for _, candidate in ipairs(view.meta) do
+            if candidate.path_id == entry.path_id
+              and (entry.source_instance == nil or candidate.instance_id == entry.source_instance) then
+              restored = true
+              break
+            end
+          end
+          if restored then
+            table.remove(list, index)
+            changed = true
+          end
+        end
+        if entry.pasted and entry.target_buf == view.buf then
+          local row = entry.target_instance and line_index.get_instance(view.buf, entry.target_instance) or nil
+          local meta = row ~= nil and view.meta[row] or nil
+          local present = meta ~= nil and meta.path_id == entry.path_id
+          if not present then
+            -- A whole-line replacement (rename) keeps the path id on a new
+            -- instance; accept it when the id occurs exactly once.
+            local matches = {}
+            for lnum, candidate in ipairs(view.meta) do
+              if candidate.path_id == entry.path_id then matches[lnum] = candidate.instance_id end
+            end
+            local count = 0
+            for _ in pairs(matches) do count = count + 1 end
+            if count == 1 then
+              for _, instance in pairs(matches) do entry.target_instance = instance end
+              present = true
+            end
+          end
+          if not present then
+            entry.pasted, entry.target_buf, entry.target_dir, entry.target_instance = false, nil, nil, nil
+            changed = true
+          end
+        end
+      end
+    end
+  end
+
+  reconcile(clipboard.entries)
+  reconcile(clipboard.pending_cuts)
+  if changed then
+    refresh_status(explorer)
+    refresh_decor(explorer)
+  end
+  return changed
 end
 
 M.clear_cut = function(explorer)

@@ -1394,6 +1394,9 @@ do
   local dst = current_view(ex)
   local entry = require('filess.clipboard').get_entries(ex)[1]
   vim.api.nvim_buf_set_text(dst.buf, 0, 0, 0, 1, { 'b' })
+  vim.wait(50)
+  check(entry.pasted == true, 'renaming a pasted target keeps the cut pasted')
+  check(entry.target_instance ~= nil, 'renamed target keeps a tracked instance')
   require('filess.view').refresh_meta(ex, dst)
   require('filess.clipboard').reconcile(ex)
   local _, target_meta = line_of(dst, 'b.txt')
@@ -1491,6 +1494,91 @@ do
   check(not util.exists(root .. '/b.txt'), 'unpasted cut deletes the file at sync')
   check(line_of(view, 'b.txt') == nil, 'deleted cut line disappears after refresh')
   check(#require('filess.clipboard').get_entries(ex) == 0, 'cut entry is consumed')
+  close(ex)
+end
+
+-- Undo restores cut lines and cancels the cut --------------------------------
+section('undo cut')
+do
+  local root = new_root('undocut')
+  write_file(root .. '/a.txt', 'a')
+  write_file(root .. '/b.txt', 'b')
+  local ex = open(root)
+  local view = ex.views[root]
+  local win = ex.win_by_depth[1]
+  vim.api.nvim_set_current_win(win)
+  vim.api.nvim_win_set_cursor(win, { 1, 0 })
+
+  vim.api.nvim_feedkeys('dd', 'x', false)
+  vim.wait(50)
+  check(#require('filess.clipboard').get_entries(ex) == 1, 'dd cut is recorded')
+  check(line_of(view, 'a.txt') == nil, 'dd hides the source line')
+
+  vim.api.nvim_feedkeys('u', 'x', false)
+  vim.wait(100)
+  check(line_of(view, 'a.txt') ~= nil, 'u restores the cut source line')
+  check(#require('filess.clipboard').get_entries(ex) == 0, 'u removes the cut entry')
+  check(#require('filess.sync').compute(ex) == 0, 'u leaves no pending file actions')
+
+  -- Multi-line cuts stay a single undo step.
+  vim.api.nvim_win_set_cursor(win, { 1, 0 })
+  vim.api.nvim_feedkeys('Vj', 'x', false)
+  vim.wait(20)
+  vim.api.nvim_feedkeys('d', 'x', false)
+  vim.wait(50)
+  check(#require('filess.clipboard').get_entries(ex) == 2, 'visual cut records every entry')
+  check(line_of(view, 'a.txt') == nil and line_of(view, 'b.txt') == nil, 'visual cut hides every line')
+  vim.api.nvim_feedkeys('u', 'x', false)
+  vim.wait(100)
+  check(line_of(view, 'a.txt') ~= nil and line_of(view, 'b.txt') ~= nil,
+    'one undo restores every cut line')
+  check(#require('filess.clipboard').get_entries(ex) == 0, 'one undo clears every cut entry')
+  check(#require('filess.sync').compute(ex) == 0, 'one undo leaves no pending actions')
+
+  -- A visible duplicate (pasted copy) keeps the same path id; it must not be
+  -- mistaken for the restored cut source.
+  select_name(ex, 'a.txt')
+  require('filess.clipboard').copy(ex)
+  require('filess.clipboard').paste(ex)
+  vim.wait(50)
+  check(#require('filess.clipboard').get_entries(ex) == 1, 'copy entry is recorded for the duplicate')
+  vim.api.nvim_win_set_cursor(win, { line_of(view, 'a.txt'), 0 })
+  require('filess.clipboard').cut(ex)
+  vim.wait(50)
+  check(#require('filess.clipboard').get_entries(ex) == 1, 'visible duplicate does not cancel the cut')
+  check(line_of(view, 'a.txt') ~= nil, 'the duplicate line stays visible')
+  vim.api.nvim_feedkeys('u', 'x', false)
+  vim.wait(100)
+  check(#require('filess.clipboard').get_entries(ex) == 0, 'undo cancels the cut with a duplicate present')
+  check(#require('filess.sync').compute(ex) == 0, 'undo leaves no pending actions with a duplicate present')
+  close(ex)
+end
+
+-- Undoing a cut after pasting keeps the pasted line as a copy ---------------
+section('undo cut after paste')
+do
+  local root = new_root('undocutpaste')
+  write_file(root .. '/src/a.txt', 'a')
+  vim.fn.mkdir(root .. '/src/dst', 'p')
+  local ex = open(root .. '/src')
+  select_name(ex, 'a.txt')
+  require('filess.clipboard').cut(ex)
+  go_in(ex, 'dst')
+  require('filess.clipboard').paste(ex)
+  check(line_of(current_view(ex), 'a.txt') ~= nil, 'pasted target exists before undo')
+  require('filess.explorer').set_depth(ex, 1, { focus = true })
+  local src_view = ex.views[ex.anchor]
+  check(line_of(src_view, 'a.txt') == nil, 'cut source is hidden before undo')
+  vim.api.nvim_feedkeys('u', 'x', false)
+  vim.wait(100)
+  check(line_of(src_view, 'a.txt') ~= nil, 'u restores the source line after a paste')
+  check(#require('filess.clipboard').get_entries(ex) == 0, 'u forgets the pasted cut')
+  local has_copy, has_delete = false, false
+  for _, action in ipairs(require('filess.sync').compute(ex)) do
+    if action.action == 'copy' and util.norm(action.to) == util.norm(root .. '/src/dst/a.txt') then has_copy = true end
+    if action.action == 'delete' and util.norm(action.from) == util.norm(root .. '/src/a.txt') then has_delete = true end
+  end
+  check(has_copy and not has_delete, 'the remaining pasted target becomes a copy')
   close(ex)
 end
 
