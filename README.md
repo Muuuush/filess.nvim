@@ -221,9 +221,9 @@ and `did*` notifications for creates, deletes, and renames. Set
 
 ## Diagnostics and Git status
 
-Entries show extra information after their names. Both features are on by
-default; disable them with `content.diagnostics = false` and `content.git =
-false`.
+Entries show extra information after their names, both in explorer columns and
+in the directory preview. Both features are on by default; disable them with
+`content.diagnostics = false` and `content.git = false`.
 
 Diagnostics: the most severe level with diagnostics is shown as an icon and a
 count. Errors override warnings, warnings override information, and information

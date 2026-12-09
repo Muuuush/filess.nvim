@@ -1960,7 +1960,7 @@ do
   local root = new_root('decorations')
   write_file(root .. '/sub/mod.txt', 'mod')
   write_file(root .. '/clean.txt', 'clean')
-  write_file(root .. '/.gitignore', 'ignored.txt\nignored-dir/\n')
+  write_file(root .. '/.gitignore', 'ignored.txt\nignored-dir/\nsub/ignored.txt\n')
   local has_git = vim.fn.executable('git') == 1
   if has_git then
     vim.fn.system({ 'git', '-C', root, 'init', '-q' })
@@ -1972,6 +1972,7 @@ do
     write_file(root .. '/new.txt', 'new')
     write_file(root .. '/ignored.txt', 'ignored')
     write_file(root .. '/ignored-dir/inside.txt', 'inside')
+    write_file(root .. '/sub/ignored.txt', 'ignored')
   end
 
   local ex = open(root)
@@ -2062,6 +2063,83 @@ do
   vim.diagnostic.reset(diag_ns, diag_buf)
   require('filess.decor').refresh(ex, view)
   check(virt_text_for('clean.txt') == nil, 'removing diagnostics clears the decoration')
+
+  -- The directory preview lists entries with the same decorations.
+  ex.opts.windows.preview = true
+  local function preview_marks(name)
+    local buf = ex.preview.buf
+    if buf == nil or not vim.api.nvim_buf_is_valid(buf) then return nil end
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    for lnum, line in ipairs(lines) do
+      if line == name then
+        return vim.api.nvim_buf_get_extmarks(buf, decor_ns, { lnum - 1, 0 }, { lnum - 1, -1 },
+          { details = true, hl_name = true })
+      end
+    end
+    return nil
+  end
+  local function preview_virt(name)
+    for _, mark in ipairs(preview_marks(name) or {}) do
+      local details = mark[4]
+      if details ~= nil and details.virt_text ~= nil then
+        local text = ''
+        for _, chunk in ipairs(details.virt_text) do text = text .. chunk[1] end
+        return text
+      end
+    end
+    return nil
+  end
+  local function preview_hl(name)
+    for _, mark in ipairs(preview_marks(name) or {}) do
+      local details = mark[4]
+      if details ~= nil and details.hl_group ~= nil then return details.hl_group end
+    end
+    return nil
+  end
+
+  focus_line(ex, view, 'sub')
+  require('filess.explorer').update_preview(ex)
+  check(ex.preview.path == util.norm(root .. '/sub'), 'preview shows the directory under the cursor')
+  if has_git then
+    vim.wait(1000, function() return preview_virt('mod.txt') ~= nil end)
+    local preview_mod = preview_virt('mod.txt')
+    check(preview_mod ~= nil and preview_mod:find('M', 1, true) ~= nil,
+      'directory preview files show git status')
+    check(preview_hl('ignored.txt') == 'FilessGitIgnored',
+      'directory preview dims ignored files')
+  end
+
+  -- A pending new entry has no path; later preview lines must stay aligned.
+  go_in(ex, 'sub')
+  local sub_view = ex.views[util.norm(root .. '/sub')]
+  vim.api.nvim_buf_set_lines(sub_view.buf, 0, 0, false, { 'pending.txt' })
+  require('filess.view').refresh_meta(ex, sub_view)
+  require('filess.explorer').go_out()
+  focus_line(ex, view, 'sub')
+  require('filess.explorer').update_preview(ex)
+  if has_git then
+    local pending_mod = preview_virt('mod.txt')
+    check(pending_mod ~= nil and pending_mod:find('M', 1, true) ~= nil,
+      'pending preview entries keep later decorations aligned')
+  end
+
+  local mod_path = root .. '/sub/mod.txt'
+  local mod_buf = vim.fn.bufadd(mod_path)
+  vim.fn.bufload(mod_buf)
+  local preview_diag_ns = vim.api.nvim_create_namespace('filess_test_preview_diagnostics')
+  vim.diagnostic.set(preview_diag_ns, mod_buf, {
+    { lnum = 0, col = 0, severity = severity.WARN, message = 'preview warn' },
+  })
+  require('filess.explorer').update_preview(ex)
+  local preview_mod = preview_virt('mod.txt') or ''
+  check(preview_mod:find('󰀪', 1, true) ~= nil, 'directory preview files show diagnostics')
+  vim.diagnostic.reset(preview_diag_ns, mod_buf)
+
+  focus_line(ex, view, 'clean.txt')
+  require('filess.explorer').update_preview(ex)
+  check(ex.preview.path == util.norm(root .. '/clean.txt'), 'preview switches to file contents')
+  check(#vim.api.nvim_buf_get_extmarks(ex.preview.buf, decor_ns, 0, -1, {}) == 0,
+    'file preview has no entry decorations')
   close(ex)
 end
 

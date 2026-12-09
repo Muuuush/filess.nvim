@@ -211,7 +211,7 @@ filesystem support and shows `-` when unavailable.
                                                            *filess-diagnostics*
 Diagnostics ~
 Each file shows the most severe LSP diagnostic level as an icon and a count
-after its name. Errors override warnings, warnings override information, and
+after its name. The same decoration is used in the directory preview. Errors override warnings, warnings override information, and
 information overrides hints. Diagnostics are read from Neovim's diagnostic
 cache for open buffers; files without cached diagnostics show nothing. Set
 `content.diagnostics = false` to disable the decoration.
@@ -223,7 +223,8 @@ The icon and count use `FilessDiagnosticError`, `FilessDiagnosticWarn`,
 ==============================================================================
                                                                  *filess-git*
 Git status ~
-Entries show a single status letter after their name:
+Entries show a single status letter after their name, including entries listed
+in the directory preview:
 
   M  modified       A  added         D  deleted
   R  renamed        C  copied        T  type changed

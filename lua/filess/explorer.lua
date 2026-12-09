@@ -158,7 +158,7 @@ end
 local function preview_from_view(explorer, view, max_lines)
   if not view_mod.is_valid_buf(view.buf) then return nil end
   view_mod.refresh_meta(explorer, view)
-  local lines, icon_meta = {}, {}
+  local lines, icon_meta, paths = {}, {}, {}
 
   for _, meta in ipairs(view.meta) do
     if #lines >= max_lines then break end
@@ -168,14 +168,15 @@ local function preview_from_view(explorer, view, max_lines)
       if name ~= '' then
         name = preview_name(name)
         lines[#lines + 1] = name
+        paths[#lines] = meta.path or false
         local icon, hl = icons.get(name, meta.is_dir, false, meta.is_link)
         icon_meta[#lines] = { icon = icon, hl = hl }
       end
     end
   end
 
-  if #lines == 0 then return { '-Empty directory-' }, nil, nil end
-  return lines, icon_meta, nil
+  if #lines == 0 then return { '-Empty directory-' }, nil, nil, nil end
+  return lines, icon_meta, nil, paths
 end
 
 local function read_preview_lines(path, max_lines, explorer)
@@ -183,22 +184,23 @@ local function read_preview_lines(path, max_lines, explorer)
   if fs_type == 'directory' then
     local view = explorer and explorer.views[util.norm(path)]
     if view ~= nil and view.error == nil then
-      local lines, icon_meta, hl_meta = preview_from_view(explorer, view, max_lines)
-      if lines ~= nil then return lines, icon_meta, hl_meta end
+      local lines, icon_meta, hl_meta, paths = preview_from_view(explorer, view, max_lines)
+      if lines ~= nil then return lines, icon_meta, hl_meta, paths end
     end
 
     local entries = util.read_dir(path)
     if entries == nil then return { '-No access-' }, nil, nil end
-    local lines, icon_meta = {}, {}
+    local lines, icon_meta, paths = {}, {}, {}
     for _, entry in ipairs(entries) do
       if #lines >= max_lines then break end
       local name = preview_name(entry.name)
       lines[#lines + 1] = name
+      paths[#lines] = entry.path
       local icon, hl = icons.get(name, entry.fs_type == 'directory', false, entry.is_link)
       icon_meta[#lines] = { icon = icon, hl = hl }
     end
-    if #lines == 0 then return { '-Empty directory-' }, nil, nil end
-    return lines, icon_meta, nil
+    if #lines == 0 then return { '-Empty directory-' }, nil, nil, nil end
+    return lines, icon_meta, nil, paths
   end
   if fs_type ~= 'file' then return { '-Special file-' }, nil, nil end
 
@@ -258,7 +260,8 @@ M.update_preview = function(explorer)
 
   if preview.path ~= meta.path then
     preview.path = meta.path
-    local lines, icon_meta, hl_meta = read_preview_lines(meta.path, max_height, explorer)
+    local lines, icon_meta, hl_meta, paths = read_preview_lines(meta.path, max_height, explorer)
+    preview.paths = paths
     vim.bo[preview.buf].modifiable = true
     vim.api.nvim_buf_set_lines(preview.buf, 0, -1, false, lines)
     pcall(vim.api.nvim_buf_clear_namespace, preview.buf, ns_preview_sign, 0, -1)
@@ -294,6 +297,15 @@ M.update_preview = function(explorer)
     end
     vim.bo[preview.buf].filetype = filetype
     vim.bo[preview.buf].modifiable = false
+  end
+
+  local ok_decor, decor = pcall(require, 'filess.decor')
+  if ok_decor then
+    if meta.is_dir and preview.paths ~= nil then
+      decor.refresh_list(explorer, preview.buf, preview.path, preview.paths)
+    else
+      decor.clear(preview.buf)
+    end
   end
 
   local preview_height = math.max(1, math.min(max_height, vim.api.nvim_buf_line_count(preview.buf)))
@@ -501,6 +513,13 @@ M.refresh_decorations = function(explorer)
     if view_mod.is_valid_buf(view.buf) then
       view_mod.refresh_meta(explorer, view)
       view_mod.decorate(explorer, view)
+    end
+  end
+  local preview = explorer.preview
+  if preview ~= nil and is_valid_buf(preview.buf) and preview.path ~= nil and preview.paths ~= nil then
+    local ok_decor, decor = pcall(require, 'filess.decor')
+    if ok_decor and #preview.paths <= vim.api.nvim_buf_line_count(preview.buf) then
+      decor.refresh_list(explorer, preview.buf, preview.path, preview.paths)
     end
   end
 end

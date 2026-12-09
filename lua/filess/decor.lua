@@ -8,6 +8,28 @@ local M = {}
 
 local ns = vim.api.nvim_create_namespace('filess_decor')
 
+M.clear = function(buf)
+  if buf ~= nil and vim.api.nvim_buf_is_valid(buf) then
+    pcall(vim.api.nvim_buf_clear_namespace, buf, ns, 0, -1)
+  end
+end
+
+-- Decorate a listing that is not backed by an explorer view, such as the
+-- directory preview buffer. `paths[lnum]` is the absolute entry path.
+M.refresh_list = function(explorer, buf, dir_path, paths)
+  if buf == nil or not vim.api.nvim_buf_is_valid(buf) then return end
+  local view = { buf = buf, path = dir_path, meta = {} }
+  for lnum = 1, #(paths or {}) do
+    -- False/nil marks entries without a path (pending creation); keep the
+    -- line slot so later paths stay aligned with their lines.
+    local path = paths[lnum]
+    if path ~= nil and path ~= false then
+      view.meta[lnum] = { path = path, is_blank = false }
+    end
+  end
+  M.refresh(explorer, view)
+end
+
 M.refresh = function(explorer, view)
   if view == nil or view.buf == nil or not vim.api.nvim_buf_is_valid(view.buf) then return end
   pcall(vim.api.nvim_buf_clear_namespace, view.buf, ns, 0, -1)
@@ -24,9 +46,10 @@ M.refresh = function(explorer, view)
   local root = show_git and git.root(view.path) or nil
   local buffers = show_diagnostics and diagnostics.buffers() or nil
 
-  for lnum, meta in ipairs(view.meta) do
+  for lnum = 1, #lines do
     local line = lines[lnum]
-    if line ~= nil and meta.path ~= nil and not meta.is_blank then
+    local meta = view.meta[lnum]
+    if line ~= nil and meta ~= nil and meta.path ~= nil and not meta.is_blank then
       local chunks = {}
       local ignored = false
       if root ~= nil then
