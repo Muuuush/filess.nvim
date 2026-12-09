@@ -242,13 +242,10 @@ local function confirm_actions(explorer, actions)
 end
 
 local function refresh_without_applying(explorer)
-  local ok, explorer_mod = pcall(require, 'filess.explorer')
-  if ok then explorer_mod.refresh(explorer, { force = true }) end
-  local ok_clipboard, clipboard = pcall(require, 'filess.clipboard')
-  if ok_clipboard then
-    clipboard.reconcile(explorer)
-    clipboard.clear_cut(explorer)
-  end
+  require('filess.explorer').refresh(explorer, { force = true })
+  local clipboard = require('filess.clipboard')
+  clipboard.reconcile(explorer)
+  clipboard.clear_cut(explorer)
 end
 
 local function rebase_action_path(path, from, to)
@@ -330,8 +327,7 @@ M.synchronize = function(explorer)
 
   local actions = M.compute(explorer)
   if #actions == 0 then
-    local ok, explorer_mod = pcall(require, 'filess.explorer')
-    if ok then explorer_mod.refresh(explorer, { force = true }) end
+    require('filess.explorer').refresh(explorer, { force = true })
     return true
   end
 
@@ -351,23 +347,21 @@ M.synchronize = function(explorer)
     if choice ~= 1 then return false end
   end
 
-  local timeout = explorer.opts.options.lsp_timeout or 0
+  local timeout = explorer.opts.options.lsp_timeout
   if timeout > 0 then lsp.will(actions, timeout) end
   local results = apply_actions(explorer, actions)
   if timeout > 0 then lsp.did(actions, results, timeout) end
 
-  local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
-  if ok_explorer then explorer_mod.after_sync(explorer, actions, results) end
+  local explorer_mod = require('filess.explorer')
+  explorer_mod.after_sync(explorer, actions, results)
   local still_open = state.get_explorer(explorer.tabpage) == explorer
-  if ok_explorer and still_open then explorer_mod.refresh(explorer, { force = true }) end
+  if still_open then explorer_mod.refresh(explorer, { force = true }) end
 
   if still_open then
     clipboard_mod.reconcile(explorer)
     clipboard_mod.clear_cut(explorer)
+    require('filess.selection').clear(explorer)
   end
-
-  local ok_selection, selection = pcall(require, 'filess.selection')
-  if ok_selection and still_open then selection.clear(explorer) end
 
   summarize(actions, results)
   return true

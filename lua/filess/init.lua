@@ -49,35 +49,18 @@ M.setup = function(opts)
   state.config = config.normalize(opts)
   define_highlights()
 
-  -- Older builds persisted the layout to disk. Layouts are runtime-only now;
-  -- drop the legacy files so a fresh Neovim start cannot pick them up.
-  if state.config.options.restore_session ~= false then
-    local legacy = vim.fn.stdpath('state') .. '/filess/session.json'
-    if vim.uv.fs_stat(legacy) ~= nil then pcall(vim.fn.delete, legacy) end
-    local legacy_tmp = legacy .. '.tmp'
-    if vim.uv.fs_stat(legacy_tmp) ~= nil then pcall(vim.fn.delete, legacy_tmp) end
-  end
-
   _G.FilessGutterClick = function(minwid, clicks, button, mods)
-    local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
-    if ok then statuscolumn.click(minwid, clicks, button, mods) end
+    require('filess.statuscolumn').click(minwid, clicks, button, mods)
   end
 
-  local ok_mouse, mouse = pcall(require, 'filess.mouse')
-  if ok_mouse then mouse.setup_menu() end
-
-  local ok_diagnostics, diagnostics = pcall(require, 'filess.diagnostics')
-  if ok_diagnostics then diagnostics.setup() end
-  local ok_git, git = pcall(require, 'filess.git')
-  if ok_git then git.setup() end
+  require('filess.mouse').setup_menu()
+  require('filess.diagnostics').setup()
+  require('filess.git').setup()
 
   local filess_group = vim.api.nvim_create_augroup('FilessGlobal', { clear = true })
   vim.api.nvim_create_autocmd({ 'BufEnter', 'MenuPopup' }, {
     group = filess_group,
-    callback = function()
-      local ok, mouse = pcall(require, 'filess.mouse')
-      if ok then mouse.update_popup_menu() end
-    end,
+    callback = function() require('filess.mouse').update_popup_menu() end,
   })
   vim.api.nvim_create_autocmd('TabClosed', {
     group = filess_group,
@@ -85,16 +68,13 @@ M.setup = function(opts)
       for tabpage, explorer in pairs(state.explorers) do
         if not vim.api.nvim_tabpage_is_valid(tabpage) then
           state.remove_explorer(tabpage)
-          local ok_status, status = pcall(require, 'filess.status')
-          if ok_status then status.close(explorer) end
-          local ok_info, info = pcall(require, 'filess.info')
-          if ok_info then info.close(explorer) end
-          if explorer.augroup ~= nil then pcall(vim.api.nvim_del_augroup_by_id, explorer.augroup) end
+          require('filess.status').close(explorer)
+          require('filess.info').close(explorer)
+          if explorer.augroup ~= nil then vim.api.nvim_del_augroup_by_id(explorer.augroup) end
           require('filess.view').cleanup(explorer)
         end
       end
-      local ok, mouse = pcall(require, 'filess.mouse')
-      if ok then mouse.update_popup_menu() end
+      require('filess.mouse').update_popup_menu()
     end,
   })
 

@@ -1,17 +1,13 @@
-local state = require('filess.state')
-
 local M = {}
 
 local function refresh(explorer)
-  local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
-  if not ok then return end
-  for _, view in pairs(explorer.views or {}) do
+  local statuscolumn = require('filess.statuscolumn')
+  for _, view in pairs(explorer.views) do
     statuscolumn.refresh(explorer, view)
   end
 end
 
 local function ensure(explorer)
-  explorer.selection = explorer.selection or {}
   return explorer.selection
 end
 
@@ -44,7 +40,7 @@ end
 
 M.is_selected = function(explorer, path_id)
   if explorer == nil or path_id == nil then return false end
-  local selection = explorer.selection or {}
+  local selection = explorer.selection
   return selection[path_id] == true
 end
 
@@ -61,12 +57,11 @@ end
 
 M.items = function(explorer)
   if explorer == nil then return {} end
-  local view, lnum, meta = nil, nil, nil
-  local ok, view_mod = pcall(require, 'filess.view')
-  if ok then meta, view, lnum = view_mod.entry_at_cursor(explorer) end
+  local view_mod = require('filess.view')
+  local meta, view, lnum = view_mod.entry_at_cursor(explorer)
   if meta == nil or meta.is_blank then return {} end
 
-  local selection = explorer.selection or {}
+  local selection = explorer.selection
   local use_selection = meta.path_id ~= nil and selection[meta.path_id] == true
   if not use_selection then
     local line = vim.api.nvim_buf_get_lines(view.buf, lnum - 1, lnum, false)[1]
@@ -88,7 +83,7 @@ M.items = function(explorer)
   return res
 end
 
-M.visual_items = function(explorer, view, from_lnum, to_lnum)
+M.visual_items = function(view, from_lnum, to_lnum)
   if view == nil then return {} end
   if from_lnum > to_lnum then from_lnum, to_lnum = to_lnum, from_lnum end
   local lines = vim.api.nvim_buf_get_lines(view.buf, from_lnum - 1, to_lnum, false)

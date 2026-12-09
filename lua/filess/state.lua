@@ -32,7 +32,7 @@ end
 M.explorer_by_win = function(win)
   win = win or vim.api.nvim_get_current_win()
   for _, explorer in pairs(M.explorers) do
-    for depth, candidate in pairs(explorer.win_by_depth or {}) do
+    for depth, candidate in pairs(explorer.win_by_depth) do
       if candidate == win then return explorer, depth end
     end
   end

@@ -27,7 +27,7 @@ local actions = {
 local function native_visual(op)
   local register = vim.v.register
   if register == nil or register == '' then register = '"' end
-  pcall(vim.cmd, 'normal! "' .. register .. op)
+  vim.cmd('normal! "' .. register .. op)
 end
 
 local visual_actions = {

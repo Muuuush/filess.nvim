@@ -84,7 +84,7 @@ local function on_lines(_, buf, _, first, last, new_last)
     end
     if candidate ~= nil and first < vim.api.nvim_buf_line_count(buf) then
       local path_id = instance_path[candidate]
-      pcall(vim.api.nvim_buf_del_extmark, buf, ns, candidate)
+      vim.api.nvim_buf_del_extmark(buf, ns, candidate)
       if path_id ~= nil then create_mark(buf, first + 1, path_id) end
     end
   end
@@ -125,8 +125,8 @@ end
 
 M.get_instance = function(buf, instance)
   if buf == nil or instance == nil or not vim.api.nvim_buf_is_valid(buf) then return nil, nil end
-  local ok, pos = pcall(vim.api.nvim_buf_get_extmark_by_id, buf, ns, instance, { details = true })
-  if not ok or pos == nil or pos[1] == nil then return nil, nil end
+  local pos = vim.api.nvim_buf_get_extmark_by_id(buf, ns, instance, { details = true })
+  if pos[1] == nil then return nil, nil end
   if pos[3] ~= nil and pos[3].invalid == true then return nil, nil end
   local lnum = pos[1] + 1
   remember(buf, instance, lnum)
@@ -138,7 +138,7 @@ M.clear_buffer = function(buf)
   for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})) do
     instance_path[mark[1]] = nil
   end
-  pcall(vim.api.nvim_buf_clear_namespace, buf, ns, 0, -1)
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   instance_rows[buf] = {}
 end
 

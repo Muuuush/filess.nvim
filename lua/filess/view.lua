@@ -42,7 +42,7 @@ local function infer_meta(explorer, view, lnum, line, branch)
   local is_dir = fs_type == 'directory' or (fs_type == nil and util.ends_with_slash(name))
   local is_open = path ~= nil and branch[util.norm(path)] ~= nil
   local icon, icon_hl = icons.get(name, is_dir, is_open, is_link)
-  if explorer.opts ~= nil and explorer.opts.content ~= nil and explorer.opts.content.icons == false then
+  if explorer.opts.content.icons == false then
     icon, icon_hl = nil, nil
   end
 
@@ -75,10 +75,8 @@ M.refresh_meta = function(explorer, view)
 end
 
 M.decorate = function(explorer, view)
-  local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
-  if ok then statuscolumn.refresh(explorer, view) end
-  local ok_decor, decor = pcall(require, 'filess.decor')
-  if ok_decor then decor.refresh(explorer, view) end
+  require('filess.statuscolumn').refresh(explorer, view)
+  require('filess.decor').refresh(explorer, view)
 end
 
 M.refresh = function(explorer, view, opts)
@@ -92,7 +90,7 @@ M.refresh = function(explorer, view, opts)
   local old_cursor_id, old_cursor_name
   local old_win = vim.fn.bufwinid(view.buf)
   local cursor = old_win ~= -1 and vim.api.nvim_win_get_cursor(old_win) or view.cursor
-  if cursor ~= nil and view.meta ~= nil then
+  if cursor ~= nil then
     local old = view.meta[cursor[1]]
     if old ~= nil then
       old_cursor_id, old_cursor_name = old.path_id, old.name
@@ -147,7 +145,7 @@ M.refresh = function(explorer, view, opts)
     end
     local lnum = math.max(1, math.min(target_lnum or 1, math.max(1, #lines)))
     local win = vim.fn.bufwinid(view.buf)
-    if win ~= -1 then pcall(vim.api.nvim_win_set_cursor, win, { lnum, 0 }) end
+    if win ~= -1 then vim.api.nvim_win_set_cursor(win, { lnum, 0 }) end
     view.cursor = { lnum, 0 }
   end
 
@@ -163,14 +161,11 @@ M.on_edit = function(explorer, view)
   M.refresh_meta(explorer, view)
   -- Undo can restore a hidden cut source or remove a pasted target; keep the
   -- pending clipboard state in sync with the visible lines.
-  local ok_clipboard, clipboard = pcall(require, 'filess.clipboard')
-  if ok_clipboard then clipboard.on_view_edited(explorer, view) end
+  require('filess.clipboard').on_view_edited(explorer, view)
   M.decorate(explorer, view)
-  local ok, explorer_mod = pcall(require, 'filess.explorer')
-  if ok then
-    explorer_mod.update_window_titles(explorer)
-    explorer_mod.update_window_heights(explorer, view.path)
-  end
+  local explorer_mod = require('filess.explorer')
+  explorer_mod.update_window_titles(explorer)
+  explorer_mod.update_window_heights(explorer, view.path)
 end
 
 M.ensure = function(explorer, path)
@@ -227,16 +222,13 @@ M.ensure = function(explorer, path)
     end,
   })
 
-  local ok_keymap, keymap = pcall(require, 'filess.keymap')
-  if ok_keymap then keymap.setup_buffer(buf, explorer) end
-
-  local ok, mouse = pcall(require, 'filess.mouse')
-  if ok then mouse.setup_buffer(buf, explorer) end
+  local keymap = require('filess.keymap')
+  keymap.setup_buffer(buf, explorer)
+  require('filess.mouse').setup_buffer(buf, explorer)
 
   util.event('FilessBufferCreate', { buf_id = buf, win_id = vim.fn.bufwinid(buf) })
   M.refresh(explorer, view)
-  local ok_git, git = pcall(require, 'filess.git')
-  if ok_git then git.ensure(explorer, path) end
+  require('filess.git').ensure(explorer, path)
   return view
 end
 
@@ -250,7 +242,7 @@ M.entry_at_cursor = function(explorer)
 end
 
 M.find_line_by_path_id = function(view, path_id)
-  if view == nil or view.meta == nil then return nil end
+  if view == nil then return nil end
   for lnum, meta in ipairs(view.meta) do
     if meta.path_id == path_id then return lnum end
   end
@@ -320,7 +312,7 @@ end
 M.cleanup = function(explorer)
   for _, view in pairs(explorer.views) do
     if view.buf ~= nil then state.unregister_view(view.buf) end
-    if is_valid_buf(view.buf) then pcall(vim.api.nvim_buf_delete, view.buf, { force = true }) end
+    if is_valid_buf(view.buf) then vim.api.nvim_buf_delete(view.buf, { force = true }) end
   end
   explorer.views = {}
 end

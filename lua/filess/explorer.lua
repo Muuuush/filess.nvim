@@ -51,11 +51,11 @@ local function cursor_path_for(explorer, depth)
   if view == nil or not view_mod.is_valid_buf(view.buf) then return nil end
 
   local win = explorer.win_by_depth[depth]
-  local lnum = view.cursor and view.cursor[1] or 1
+  local lnum = view.cursor[1]
   if is_valid_win(win) then lnum = vim.api.nvim_win_get_cursor(win)[1] end
   if view.edited then view_mod.refresh_meta(explorer, view) end
 
-  local meta = view.meta and view.meta[lnum]
+  local meta = view.meta[lnum]
   if meta == nil or meta.is_blank then return path .. '/\0' end
   if meta.path_id ~= nil then
     local indexed = path_index.get(meta.path_id)
@@ -112,7 +112,7 @@ local function set_title(win, title, hl)
   local config = vim.api.nvim_win_get_config(win)
   config.title = { { ' ' .. title .. ' ', hl or 'FilessTitle' } }
   config.title_pos = 'center'
-  pcall(vim.api.nvim_win_set_config, win, config)
+  vim.api.nvim_win_set_config(win, config)
 end
 
 local function create_window(explorer, view, depth, row, col, width, height)
@@ -133,17 +133,15 @@ local function create_window(explorer, view, depth, row, col, width, height)
   vim.wo[win].sidescrolloff = 0
   vim.wo[win].spell = false
   set_window_hl(win, depth == explorer.depth_focus)
-  local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
-  if ok then statuscolumn.setup_window(win) end
+  require('filess.statuscolumn').setup_window(win)
   util.event('FilessWindowOpen', { win_id = win, buf_id = view.buf })
   return win
 end
 
 local function close_preview(explorer)
   local preview = explorer.preview
-  if preview == nil then return end
-  if is_valid_win(preview.win) then pcall(vim.api.nvim_win_close, preview.win, true) end
-  if is_valid_buf(preview.buf) then pcall(vim.api.nvim_buf_delete, preview.buf, { force = true }) end
+  if is_valid_win(preview.win) then vim.api.nvim_win_close(preview.win, true) end
+  if is_valid_buf(preview.buf) then vim.api.nvim_buf_delete(preview.buf, { force = true }) end
   explorer.preview = { win = nil, buf = nil, path = nil }
 end
 
@@ -226,7 +224,7 @@ M.update_preview = function(explorer)
   if explorer == nil or explorer.closing then return end
   if not explorer.opts.windows.preview then close_preview(explorer); return end
 
-  local meta, view, lnum = view_mod.entry_at_cursor(explorer)
+  local meta = view_mod.entry_at_cursor(explorer)
   local win = explorer.win_by_depth[explorer.depth_focus]
   if meta == nil or win == nil or not is_valid_win(win) then close_preview(explorer); return end
   if meta.path == nil or meta.is_blank then close_preview(explorer); return end
@@ -235,7 +233,7 @@ M.update_preview = function(explorer)
   local preview_width = explorer.opts.windows.width_preview
   local gap = border_width(explorer)
   local rightmost = win
-  if explorer.windows ~= nil and #explorer.windows > 0 then
+  if #explorer.windows > 0 then
     rightmost = explorer.windows[#explorer.windows].win or win
   end
   if not is_valid_win(rightmost) then rightmost = win end
@@ -264,12 +262,12 @@ M.update_preview = function(explorer)
     preview.paths = paths
     vim.bo[preview.buf].modifiable = true
     vim.api.nvim_buf_set_lines(preview.buf, 0, -1, false, lines)
-    pcall(vim.api.nvim_buf_clear_namespace, preview.buf, ns_preview_sign, 0, -1)
-    pcall(vim.api.nvim_buf_clear_namespace, preview.buf, ns_preview_hl, 0, -1)
+    vim.api.nvim_buf_clear_namespace(preview.buf, ns_preview_sign, 0, -1)
+    vim.api.nvim_buf_clear_namespace(preview.buf, ns_preview_hl, 0, -1)
     if meta.is_dir and explorer.opts.content.icons ~= false and icon_meta ~= nil then
       for lnum, icon_data in ipairs(icon_meta) do
         if icon_data.icon ~= nil and icon_data.icon ~= '' then
-          pcall(vim.api.nvim_buf_set_extmark, preview.buf, ns_preview_sign, lnum - 1, 0, {
+          vim.api.nvim_buf_set_extmark(preview.buf, ns_preview_sign, lnum - 1, 0, {
             sign_text = icon_data.icon,
             sign_hl_group = icon_data.hl or 'FilessFileIcon',
             priority = 10,
@@ -283,7 +281,7 @@ M.update_preview = function(explorer)
       for lnum = 1, #lines do
         local line_hl = hl_meta[lnum]
         if line_hl ~= nil then
-          pcall(vim.api.nvim_buf_set_extmark, preview.buf, ns_preview_hl, lnum - 1, 0, {
+          vim.api.nvim_buf_set_extmark(preview.buf, ns_preview_hl, lnum - 1, 0, {
             line_hl_group = line_hl,
             priority = 20,
           })
@@ -292,20 +290,18 @@ M.update_preview = function(explorer)
     end
     local filetype = ''
     if not meta.is_dir then
-      local ok, ft = pcall(vim.filetype.match, { filename = meta.path })
-      if ok and ft ~= nil then filetype = ft end
+      local ft = vim.filetype.match({ filename = meta.path })
+      if ft ~= nil then filetype = ft end
     end
     vim.bo[preview.buf].filetype = filetype
     vim.bo[preview.buf].modifiable = false
   end
 
-  local ok_decor, decor = pcall(require, 'filess.decor')
-  if ok_decor then
-    if meta.is_dir and preview.paths ~= nil then
-      decor.refresh_list(explorer, preview.buf, preview.path, preview.paths)
-    else
-      decor.clear(preview.buf)
-    end
+  local decor = require('filess.decor')
+  if meta.is_dir and preview.paths ~= nil then
+    decor.refresh_list(explorer, preview.buf, preview.path, preview.paths)
+  else
+    decor.clear(preview.buf)
   end
 
   local preview_height = math.max(1, math.min(max_height, vim.api.nvim_buf_line_count(preview.buf)))
@@ -333,12 +329,12 @@ M.update_preview = function(explorer)
     preview.win = preview_win
   else
     if vim.api.nvim_win_get_buf(preview.win) ~= preview.buf then
-      pcall(vim.api.nvim_win_set_buf, preview.win, preview.buf)
+      vim.api.nvim_win_set_buf(preview.win, preview.buf)
     end
     local config = vim.api.nvim_win_get_config(preview.win)
     config.row, config.col = win_config.row, preview_col
     config.width, config.height = preview_width, preview_height
-    pcall(vim.api.nvim_win_set_config, preview.win, config)
+    vim.api.nvim_win_set_config(preview.win, config)
   end
 
   local show_gutter = meta.is_dir and explorer.opts.content.icons ~= false
@@ -366,11 +362,11 @@ end
 local function set_view_cursor(win, view)
   if not is_valid_win(win) or view == nil or not view_mod.is_valid_buf(view.buf) then return end
   local lines = vim.api.nvim_buf_get_lines(view.buf, 0, -1, false)
-  local cursor = view.cursor or { 1, 0 }
+  local cursor = view.cursor
   local lnum = clamp(cursor[1] or 1, 1, math.max(1, #lines))
   local line = lines[lnum] or ''
   local col = math.min(cursor[2] or 0, math.max(0, #line - 1))
-  pcall(vim.api.nvim_win_set_cursor, win, { lnum, col })
+  vim.api.nvim_win_set_cursor(win, { lnum, col })
   view.cursor = { lnum, col }
 end
 
@@ -420,7 +416,7 @@ M.ensure_windows = function(explorer, opts)
       -- and must not interpret an intentional layout change as the user
       -- closing the explorer.
       explorer.win_by_depth[depth] = nil
-      if is_valid_win(win) then pcall(vim.api.nvim_win_close, win, true) end
+      if is_valid_win(win) then vim.api.nvim_win_close(win, true) end
     end
   end
 
@@ -440,7 +436,7 @@ M.ensure_windows = function(explorer, opts)
       local config = vim.api.nvim_win_get_config(win)
       config.row, config.col = tabline, data.col
       config.width, config.height = data.width, height
-      pcall(vim.api.nvim_win_set_config, win, config)
+      vim.api.nvim_win_set_config(win, config)
     end
   end
 
@@ -465,7 +461,7 @@ M.update_window_heights = function(explorer, changed_path)
         local config = vim.api.nvim_win_get_config(win)
         if config.height ~= height or config.row ~= tabline then
           config.row, config.height = tabline, height
-          pcall(vim.api.nvim_win_set_config, win, config)
+          vim.api.nvim_win_set_config(win, config)
         end
 
         -- Growing a window while the cursor is on the last line can leave
@@ -481,7 +477,7 @@ M.update_window_heights = function(explorer, changed_path)
       end
     end
   end
-  if changed_path ~= nil and explorer.preview ~= nil and explorer.preview.path ~= nil and util.norm(explorer.preview.path) == util.norm(changed_path) then
+  if changed_path ~= nil and explorer.preview.path ~= nil and util.norm(explorer.preview.path) == util.norm(changed_path) then
     explorer.preview.path = nil
   end
   M.update_preview(explorer)
@@ -490,7 +486,7 @@ end
 local function focus_window(explorer)
   local win = explorer.win_by_depth[explorer.depth_focus]
   if is_valid_win(win) then
-    pcall(vim.api.nvim_set_current_win, win)
+    vim.api.nvim_set_current_win(win)
   end
 end
 
@@ -516,11 +512,9 @@ M.refresh_decorations = function(explorer)
     end
   end
   local preview = explorer.preview
-  if preview ~= nil and is_valid_buf(preview.buf) and preview.path ~= nil and preview.paths ~= nil then
-    local ok_decor, decor = pcall(require, 'filess.decor')
-    if ok_decor and #preview.paths <= vim.api.nvim_buf_line_count(preview.buf) then
-      decor.refresh_list(explorer, preview.buf, preview.path, preview.paths)
-    end
+  if is_valid_buf(preview.buf) and preview.path ~= nil and preview.paths ~= nil
+    and #preview.paths <= vim.api.nvim_buf_line_count(preview.buf) then
+    require('filess.decor').refresh_list(explorer, preview.buf, preview.path, preview.paths)
   end
 end
 
@@ -568,7 +562,7 @@ M.go_in = function(opts)
   opts = opts or {}
   local explorer = get_explorer()
   if explorer == nil then return end
-  local meta, view, lnum = view_mod.entry_at_cursor(explorer)
+  local meta = view_mod.entry_at_cursor(explorer)
   if meta == nil or meta.is_blank then return end
 
   if meta.is_dir then
@@ -611,11 +605,11 @@ local function go_out_parent(explorer)
   M.ensure_windows(explorer, { skip_sync = true })
   local win = explorer.win_by_depth[1]
   local view = explorer.views[util.norm(parent)]
-  if win ~= nil and view ~= nil and view.meta ~= nil then
+  if win ~= nil and view ~= nil then
     local name = util.base(root)
     for lnum, meta in ipairs(view.meta) do
       if meta.name == name then
-        pcall(vim.api.nvim_win_set_cursor, win, { lnum, 0 })
+        vim.api.nvim_win_set_cursor(win, { lnum, 0 })
         view.cursor = { lnum, 0 }
         break
       end
@@ -673,7 +667,7 @@ M.trim_left = function(explorer)
   set_view_cursor(win, focused_view)
   -- Reassert the focus after window/autocmd churn from closing the left side.
   explorer.depth_focus = 1
-  if is_valid_win(win) then pcall(vim.api.nvim_set_current_win, win) end
+  if is_valid_win(win) then vim.api.nvim_set_current_win(win) end
   M.update_preview(explorer)
   M.update_window_titles(explorer)
 end
@@ -695,8 +689,7 @@ M.reset = function(explorer)
   explorer.branch = { explorer.anchor }
   explorer.depth_focus = 1
   for _, view in pairs(explorer.views) do view.cursor = { 1, 0 } end
-  local ok_selection, selection = pcall(require, 'filess.selection')
-  if ok_selection then selection.clear(explorer) end
+  require('filess.selection').clear(explorer)
 
   M.ensure_windows(explorer)
   M.refresh_decorations(explorer)
@@ -767,7 +760,7 @@ M.after_sync = function(explorer, actions, results)
 
   for path, view in pairs(explorer.views) do
     if not util.is_dir(path) then
-      if is_valid_buf(view.buf) then pcall(vim.api.nvim_buf_delete, view.buf, { force = true }) end
+      if is_valid_buf(view.buf) then vim.api.nvim_buf_delete(view.buf, { force = true }) end
       explorer.views[path] = nil
     end
   end
@@ -798,7 +791,7 @@ M.refresh = function(explorer, opts)
     if util.is_dir(path) then
       view_mod.refresh(explorer, view)
     else
-      if is_valid_buf(view.buf) then pcall(vim.api.nvim_buf_delete, view.buf, { force = true }) end
+      if is_valid_buf(view.buf) then vim.api.nvim_buf_delete(view.buf, { force = true }) end
       explorer.views[path] = nil
     end
   end
@@ -808,23 +801,17 @@ M.refresh = function(explorer, opts)
     return
   end
 
-  if explorer.preview ~= nil then explorer.preview.path = nil end
-  local ok_clipboard, clipboard = pcall(require, 'filess.clipboard')
-  if ok_clipboard then clipboard.reconcile(explorer) end
+  explorer.preview.path = nil
+  require('filess.clipboard').reconcile(explorer)
   M.ensure_windows(explorer)
-  local ok_git, git = pcall(require, 'filess.git')
-  if ok_git then git.refresh(explorer, true) end
+  require('filess.git').refresh(explorer, true)
   M.update_preview(explorer)
-  local ok_status, status = pcall(require, 'filess.status')
-  if ok_status then status.refresh(explorer) end
+  require('filess.status').refresh(explorer)
 end
 
 local function has_pending_changes(explorer)
-  local ok, sync = pcall(require, 'filess.sync')
-  if ok then
-    local ok_compute, actions = pcall(sync.compute, explorer)
-    if ok_compute then return #actions > 0 end
-  end
+  local sync = require('filess.sync')
+  if #sync.compute(explorer) > 0 then return true end
   for _, view in pairs(explorer.views) do
     if view.edited then return true end
   end
@@ -844,33 +831,29 @@ M.close = function(opts)
   end
 
   if tabpage == vim.api.nvim_get_current_tabpage() then
-    local ok_session, session = pcall(require, 'filess.session')
-    if ok_session then session.save(explorer) end
+    require('filess.session').save(explorer)
   end
 
   util.event('FilessExplorerClose', { explorer = explorer })
   explorer.closing = true
-  local ok_status, status = pcall(require, 'filess.status')
-  if ok_status then status.close(explorer) end
-  local ok_info, info = pcall(require, 'filess.info')
-  if ok_info then info.close(explorer) end
+  require('filess.status').close(explorer)
+  require('filess.info').close(explorer)
 
   close_preview(explorer)
   for depth, win in pairs(explorer.win_by_depth) do
-    if is_valid_win(win) then pcall(vim.api.nvim_win_close, win, true) end
+    if is_valid_win(win) then vim.api.nvim_win_close(win, true) end
     explorer.win_by_depth[depth] = nil
   end
   explorer.windows = {}
   view_mod.cleanup(explorer)
-  if explorer.augroup ~= nil then pcall(vim.api.nvim_del_augroup_by_id, explorer.augroup) end
+  if explorer.augroup ~= nil then vim.api.nvim_del_augroup_by_id(explorer.augroup) end
   state.remove_explorer(tabpage)
 
   if is_valid_win(explorer.target_window) then
-    pcall(vim.api.nvim_set_current_win, explorer.target_window)
+    vim.api.nvim_set_current_win(explorer.target_window)
   end
   if tabpage == vim.api.nvim_get_current_tabpage() then
-    local ok_mouse, mouse = pcall(require, 'filess.mouse')
-    if ok_mouse then mouse.update_popup_menu() end
+    require('filess.mouse').update_popup_menu()
   end
   explorer.closing = false
   return true
@@ -937,8 +920,7 @@ local function setup_autocmds(explorer)
     callback = function()
       if explorer.closing then return end
       M.ensure_windows(explorer)
-      local ok_status, status = pcall(require, 'filess.status')
-      if ok_status then status.refresh(explorer) end
+      require('filess.status').refresh(explorer)
     end,
   })
 end
@@ -978,8 +960,7 @@ M.open = function(path, opts)
 
   local saved
   if not had_path then
-    local ok_session, session = pcall(require, 'filess.session')
-    if ok_session then saved = session.load() end
+    saved = require('filess.session').load()
     if saved ~= nil then
       path = saved.anchor
     else
@@ -1016,8 +997,7 @@ M.open = function(path, opts)
 
   M.ensure_windows(explorer, { skip_sync = saved ~= nil })
   if saved ~= nil then
-    local ok_session, session = pcall(require, 'filess.session')
-    if ok_session then session.apply(explorer, saved) end
+    require('filess.session').apply(explorer, saved)
   end
   focus_window(explorer)
 
@@ -1035,8 +1015,7 @@ M.open = function(path, opts)
   end
 
   M.update_preview(explorer)
-  local ok_mouse, mouse = pcall(require, 'filess.mouse')
-  if ok_mouse then mouse.update_popup_menu() end
+  require('filess.mouse').update_popup_menu()
   util.event('FilessExplorerOpen', { explorer = explorer })
   return explorer
 end
@@ -1045,7 +1024,7 @@ M.get_state = function(explorer)
   explorer = get_explorer(explorer)
   if explorer == nil then return nil end
   local windows = {}
-  for _, data in ipairs(explorer.windows or {}) do
+  for _, data in ipairs(explorer.windows) do
     table.insert(windows, { win_id = data.win, path = explorer.branch[data.depth] })
   end
   return {

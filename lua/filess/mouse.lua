@@ -16,7 +16,7 @@ local function at_mouse()
 
   vim.api.nvim_set_current_win(pos.winid)
   if valid_line then
-    pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
+    vim.api.nvim_win_set_cursor(pos.winid, { lnum, math.max(pos.column - 1, 0) })
     view.cursor = vim.api.nvim_win_get_cursor(pos.winid)
   end
   -- Cursor must be in place before set_depth/ensure_windows so a click on a
@@ -28,43 +28,39 @@ local function at_mouse()
 end
 
 local function refresh_preview(explorer)
-  local ok, explorer_mod = pcall(require, 'filess.explorer')
-  if ok then
-    explorer_mod.update_preview(explorer)
-    explorer_mod.update_window_titles(explorer)
-  end
+  local explorer_mod = require('filess.explorer')
+  explorer_mod.update_preview(explorer)
+  explorer_mod.update_window_titles(explorer)
 end
 
 M.on_click = function(clicks, ctrl, shift)
   local pos, explorer, view, meta = at_mouse()
   if pos == nil then return end
-  local ok_sel, selection = pcall(require, 'filess.selection')
+  local selection = require('filess.selection')
 
   if clicks >= 2 then
     require('filess.explorer').go_in()
     return
   end
 
-  if ok_sel then
-    if shift then
-      local anchor = explorer.selection_anchor
-      if anchor ~= nil and anchor.view == view then
-        selection.range(explorer, view, anchor.lnum, pos.line)
-      else
-        explorer.selection_anchor = { view = view, lnum = pos.line }
-        selection.set_only(explorer, meta)
-      end
-    elseif ctrl then
-      selection.toggle(explorer, meta)
-      explorer.selection_anchor = { view = view, lnum = pos.line }
+  if shift then
+    local anchor = explorer.selection_anchor
+    if anchor ~= nil and anchor.view == view then
+      selection.range(explorer, view, anchor.lnum, pos.line)
     else
       explorer.selection_anchor = { view = view, lnum = pos.line }
-      -- Keep an existing multi-selection when clicking one of its rows. This
-      -- makes it possible to double-click a selected directory and continue
-      -- working with the selection in the new column.
-      if meta == nil or meta.path_id == nil or not selection.is_selected(explorer, meta.path_id) then
-        selection.set_only(explorer, meta)
-      end
+      selection.set_only(explorer, meta)
+    end
+  elseif ctrl then
+    selection.toggle(explorer, meta)
+    explorer.selection_anchor = { view = view, lnum = pos.line }
+  else
+    explorer.selection_anchor = { view = view, lnum = pos.line }
+    -- Keep an existing multi-selection when clicking one of its rows. This
+    -- makes it possible to double-click a selected directory and continue
+    -- working with the selection in the new column.
+    if meta == nil or meta.path_id == nil or not selection.is_selected(explorer, meta.path_id) then
+      selection.set_only(explorer, meta)
     end
   end
   refresh_preview(explorer)
@@ -73,7 +69,7 @@ end
 local function focus_explorer_window(explorer, depth)
   local win = explorer.win_by_depth[depth or explorer.depth_focus]
   if win ~= nil and vim.api.nvim_win_is_valid(win) then
-    pcall(vim.api.nvim_set_current_win, win)
+    vim.api.nvim_set_current_win(win)
   end
 end
 
@@ -196,8 +192,7 @@ M.update_popup_menu = function()
 end
 
 local function ensure_selection(explorer, meta)
-  local ok, selection = pcall(require, 'filess.selection')
-  if not ok then return end
+  local selection = require('filess.selection')
   if meta ~= nil and meta.path_id ~= nil then
     if not selection.is_selected(explorer, meta.path_id) then selection.set_only(explorer, meta) end
   else
@@ -214,7 +209,7 @@ M.native_action = function(action)
 
   if view.edited then require('filess.view').refresh_meta(explorer, view) end
   local lnum = vim.api.nvim_win_get_cursor(win)[1]
-  local meta = view.meta and view.meta[lnum]
+  local meta = view.meta[lnum]
 
   if action == 'new_file' then return insert_new_line(explorer, false) end
   if action == 'new_folder' then return insert_new_line(explorer, true) end

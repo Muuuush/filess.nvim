@@ -11,16 +11,6 @@ local severity_icons = {
   [vim.diagnostic.severity.HINT] = { icon = '󰌶', hl = 'FilessDiagnosticHint' },
 }
 
-local function buffer_for(path)
-  local buf = vim.fn.bufnr(path)
-  if buf < 0 then return nil end
-  -- bufnr() matches patterns; make sure the full name really is the entry.
-  if util.norm(vim.api.nvim_buf_get_name(buf)) ~= util.norm(path) then return nil end
-  return buf
-end
-
--- Build one normalized name -> buffer map per decoration pass. Calling
--- bufnr() for every entry is O(lines * buffers) on large directories.
 M.buffers = function()
   local buffers = {}
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
@@ -31,14 +21,7 @@ M.buffers = function()
 end
 
 M.get = function(path, buffers)
-  if path == nil then return nil end
-  local buf
-  if buffers ~= nil then
-    -- Entry paths are already normalized; skip normalize() for every line.
-    buf = buffers[path]
-  else
-    buf = buffer_for(path)
-  end
+  local buf = buffers[path]
   if buf == nil then return nil end
 
   local diagnostics = vim.diagnostic.get(buf)
@@ -54,7 +37,6 @@ M.get = function(path, buffers)
     local count = counts[severity]
     if count ~= nil and count > 0 then
       local icon = severity_icons[severity]
-      if icon == nil then return nil end
       return { severity = severity, count = count, icon = icon.icon, hl = icon.hl }
     end
   end
@@ -68,8 +50,7 @@ M.refresh = function()
   refresh_scheduled = true
   vim.schedule(function()
     refresh_scheduled = false
-    local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
-    if not ok_explorer then return end
+    local explorer_mod = require('filess.explorer')
     local state = require('filess.state')
     for _, explorer in pairs(state.explorers) do
       if not explorer.closing then explorer_mod.refresh_decorations(explorer) end

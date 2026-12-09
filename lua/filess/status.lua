@@ -16,12 +16,11 @@ local delete_at_cursor
 local hover = { buf = nil, win = nil, group = nil, explorer = nil, prev_win = nil, source_buf = nil }
 
 local function ensure(explorer)
-  explorer.status = explorer.status or {}
   return explorer.status
 end
 
 local function status_width(explorer)
-  local width = explorer.opts.windows.width_status or 40
+  local width = explorer.opts.windows.width_status
   return math.max(1, math.min(width, vim.o.columns - 2))
 end
 
@@ -61,10 +60,7 @@ local function action_lines(action, root)
 end
 
 local function pending_actions(explorer)
-  local ok_require, sync = pcall(require, 'filess.sync')
-  if not ok_require then return {} end
-  local ok, actions = pcall(sync.compute, explorer)
-  return ok and actions or {}
+  return require('filess.sync').compute(explorer)
 end
 
 local function build_content(explorer, entries, actions)
@@ -90,10 +86,10 @@ local function build_content(explorer, entries, actions)
   add(string.format('Pending changes (%d)', #actions), 'FilessStatusHeader')
   for index, action in ipairs(actions) do
     local texts = action_lines(action, root)
-    for line_index, text in ipairs(texts) do
+    for part_index, text in ipairs(texts) do
       local row = add(text, false)
       action_rows[row] = index
-      if line_index == 1 then action_first_rows[row] = true end
+      if part_index == 1 then action_first_rows[row] = true end
     end
   end
 
@@ -152,7 +148,7 @@ local function apply_content(explorer, buf, content)
         opts.sign_text = sign_text
         opts.sign_hl_group = sign_hl or 'FilessFileIcon'
       end
-      pcall(vim.api.nvim_buf_set_extmark, buf, ns_status, index - 1, 0, opts)
+      vim.api.nvim_buf_set_extmark(buf, ns_status, index - 1, 0, opts)
     end
   end
 
@@ -188,12 +184,12 @@ local function close_hover(explorer)
   local was_focused = win ~= nil and vim.api.nvim_get_current_win() == win
   hover.win, hover.buf, hover.group, hover.explorer = nil, nil, nil, nil
   hover.prev_win, hover.source_buf = nil, nil
-  if group ~= nil then pcall(vim.api.nvim_del_augroup_by_id, group) end
+  if group ~= nil then vim.api.nvim_del_augroup_by_id(group) end
   if win ~= nil and vim.api.nvim_win_is_valid(win) then
-    pcall(vim.api.nvim_win_close, win, true)
+    vim.api.nvim_win_close(win, true)
   end
   if buf ~= nil and vim.api.nvim_buf_is_valid(buf) then
-    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    vim.api.nvim_buf_delete(buf, { force = true })
   end
   if owner ~= nil and owner.status ~= nil then
     owner.status.buf, owner.status.win = nil, nil
@@ -204,7 +200,7 @@ local function close_hover(explorer)
     explorer.status.entry_rows, explorer.status.action_rows, explorer.status.actions = nil, nil, nil
   end
   if was_focused and prev_win ~= nil and vim.api.nvim_win_is_valid(prev_win) then
-    pcall(vim.api.nvim_set_current_win, prev_win)
+    vim.api.nvim_set_current_win(prev_win)
   end
 end
 
@@ -262,7 +258,7 @@ local function open_hover(explorer, entries, actions)
     focusable = true,
   })
   if not ok_win then
-    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    vim.api.nvim_buf_delete(buf, { force = true })
     util.notify('filess: cannot open status hover: ' .. tostring(win), vim.log.levels.WARN)
     return
   end
@@ -333,13 +329,12 @@ M.hover = function(explorer)
 
   local existing_buf, existing_win = M.get_hover()
   if existing_win ~= nil then
-    pcall(vim.api.nvim_set_current_win, existing_win)
+    vim.api.nvim_set_current_win(existing_win)
     return existing_buf, existing_win
   end
 
   -- Both hovers anchor near the cursor, so keep only one open at a time.
-  local ok_info, info = pcall(require, 'filess.info')
-  if ok_info then info.close(explorer) end
+  require('filess.info').close(explorer)
 
   clipboard.reconcile(explorer)
   return open_hover(explorer, clipboard.get_entries(explorer), pending_actions(explorer))
@@ -351,12 +346,10 @@ local function refresh_after_edit(explorer, view)
     view_mod.refresh_meta(explorer, view)
     view_mod.decorate(explorer, view)
   end
-  local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
-  if ok_explorer then
-    explorer_mod.update_window_titles(explorer)
-    if view ~= nil then explorer_mod.update_window_heights(explorer, view.path) end
-    explorer_mod.update_preview(explorer)
-  end
+  local explorer_mod = require('filess.explorer')
+  explorer_mod.update_window_titles(explorer)
+  if view ~= nil then explorer_mod.update_window_heights(explorer, view.path) end
+  explorer_mod.update_preview(explorer)
 end
 
 local function view_for_dir(explorer, dir)
@@ -405,8 +398,7 @@ local function undo_create(explorer, action)
       if util.norm(full) == target then
         view_mod.delete_lines(explorer, view, { lnum })
         view_mod.decorate(explorer, view)
-        local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
-        if ok_explorer then explorer_mod.update_preview(explorer) end
+        require('filess.explorer').update_preview(explorer)
         return true
       end
     end
@@ -425,8 +417,7 @@ local function undo_delete(explorer, action)
   if is_dir then name = name .. '/' end
   view_mod.insert_line(explorer, view, name, is_dir, path_index.add(action.from))
   view_mod.decorate(explorer, view)
-  local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
-  if ok_explorer then explorer_mod.update_preview(explorer) end
+  require('filess.explorer').update_preview(explorer)
   return true
 end
 
@@ -439,8 +430,7 @@ local function undo_copy(explorer, action)
     if lnum ~= nil then
       view_mod.delete_lines(explorer, view, { lnum })
       view_mod.decorate(explorer, view)
-      local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
-      if ok_explorer then explorer_mod.update_preview(explorer) end
+      require('filess.explorer').update_preview(explorer)
       return true
     end
   end
@@ -464,8 +454,7 @@ local function undo_copy(explorer, action)
 
   view_mod.delete_lines(explorer, view, { matches[#matches] })
   view_mod.decorate(explorer, view)
-  local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
-  if ok_explorer then explorer_mod.update_preview(explorer) end
+  require('filess.explorer').update_preview(explorer)
   return true
 end
 
@@ -513,7 +502,7 @@ end
 local function refresh_hover(explorer, focus)
   close_hover(explorer)
   local _, win = M.hover(explorer)
-  if focus and win ~= nil then pcall(vim.api.nvim_set_current_win, win) end
+  if focus and win ~= nil then vim.api.nvim_set_current_win(win) end
 end
 
 delete_at_cursor = function(explorer)
@@ -546,12 +535,10 @@ M.clear_pending = function(explorer)
   local has_cuts = #clipboard.get_cut_entries(explorer) > 0
   local had_pending = #pending_actions(explorer) > 0 or has_cuts
   if had_pending then
-    local ok, explorer_mod = pcall(require, 'filess.explorer')
-    if ok then explorer_mod.refresh(explorer, { force = true }) end
+    require('filess.explorer').refresh(explorer, { force = true })
   end
   clipboard.clear_pending(explorer)
-  local ok_selection, selection = pcall(require, 'filess.selection')
-  if ok_selection then selection.clear(explorer) end
+  require('filess.selection').clear(explorer)
 
   if had_pending then
     util.notify('filess: pending changes cleared')

@@ -7,10 +7,7 @@ local function uri(path)
 end
 
 local function clients_for(full_method)
-  if vim.lsp == nil or vim.lsp.get_clients == nil then return {} end
-  local ok, clients = pcall(vim.lsp.get_clients, { method = full_method })
-  if not ok then return {} end
-  return clients or {}
+  return vim.lsp.get_clients({ method = full_method })
 end
 
 local function fs_type_of(action)

@@ -23,12 +23,8 @@ local disabled = false
 local refresh_pending = false
 
 M.root = function(path)
-  if path == nil or path == '' then return nil end
-  local dir = util.is_dir(path) and path or util.parent(path)
-  if dir == nil then return nil end
-  local root = vim.fs.root(dir, '.git')
-  if root == nil then return nil end
-  return util.norm(root)
+  local root = vim.fs.root(path, '.git')
+  return root ~= nil and util.norm(root) or nil
 end
 
 local function code_for(xy)
@@ -100,8 +96,7 @@ local function refresh_decorations()
   refresh_pending = true
   vim.schedule(function()
     refresh_pending = false
-    local ok, explorer_mod = pcall(require, 'filess.explorer')
-    if not ok then return end
+    local explorer_mod = require('filess.explorer')
     local state = require('filess.state')
     for _, explorer in pairs(state.explorers) do
       if not explorer.closing then explorer_mod.refresh_decorations(explorer) end
@@ -116,7 +111,7 @@ local function finish(root, out)
     local root_cache = cache[root] or {}
     root_cache.loading = false
     root_cache.updated = vim.uv.now()
-    if out ~= nil and out.code == 0 then
+    if out.code == 0 then
       local data = parse(root, out.stdout)
       root_cache.files = data.files
       root_cache.dirs = data.dirs
@@ -161,17 +156,8 @@ update = function(root)
   end
 end
 
-local function content_for(explorer)
-  if explorer ~= nil and explorer.opts ~= nil and explorer.opts.content ~= nil then
-    return explorer.opts.content
-  end
-  local ok, state = pcall(require, 'filess.state')
-  if ok and state.config ~= nil and state.config.content ~= nil then return state.config.content end
-  return {}
-end
-
 M.ensure = function(explorer, path)
-  if disabled or content_for(explorer).git == false then return end
+  if disabled or explorer.opts.content.git == false then return end
   local root = M.root(path)
   if root == nil then return end
   local root_cache = cache[root]
@@ -185,9 +171,9 @@ M.ensure = function(explorer, path)
 end
 
 M.refresh = function(explorer, force)
-  if disabled or content_for(explorer).git == false then return end
+  if disabled or explorer.opts.content.git == false then return end
   local roots = {}
-  for path in pairs(explorer ~= nil and explorer.views or {}) do
+  for path in pairs(explorer.views) do
     local root = M.root(path)
     if root ~= nil then roots[root] = true end
   end
@@ -216,7 +202,6 @@ M.refresh_all = function(force)
 end
 
 M.status = function(root, path)
-  if root == nil or path == nil then return nil end
   local root_cache = cache[root]
   if root_cache == nil then return nil end
   local abs = util.norm(path)
@@ -226,7 +211,6 @@ M.status = function(root, path)
 end
 
 M.ignored = function(root, path)
-  if root == nil or path == nil then return false end
   local root_cache = cache[root]
   if root_cache == nil then return false end
   local abs = util.norm(path)

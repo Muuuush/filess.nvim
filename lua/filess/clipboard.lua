@@ -10,32 +10,25 @@ local remove_entry_impl
 local clear_entries_impl
 
 local function ensure(explorer)
-  explorer.clipboard = explorer.clipboard or {}
-  explorer.clipboard.entries = explorer.clipboard.entries or {}
+  local clipboard = explorer.clipboard
   -- Cuts that were removed from the clipboard stay here while their pending
   -- move/delete still exists. This keeps clipboard replacement independent
   -- from the pending file-system changes.
-  explorer.clipboard.pending_cuts = explorer.clipboard.pending_cuts or {}
-  explorer.clipboard.copy_targets = explorer.clipboard.copy_targets or {}
-  if explorer.clipboard.incremental == nil then
-    local configured = explorer.opts and explorer.opts.options
-      and explorer.opts.options.incremental_clipboard
-    explorer.clipboard.incremental = configured == true
+  clipboard.pending_cuts = clipboard.pending_cuts or {}
+  clipboard.copy_targets = clipboard.copy_targets or {}
+  if clipboard.incremental == nil then
+    clipboard.incremental = explorer.opts.options.incremental_clipboard == true
   end
-  explorer.clipboard.batch_seq = explorer.clipboard.batch_seq or 0
-  return explorer.clipboard
+  clipboard.batch_seq = clipboard.batch_seq or 0
+  return clipboard
 end
 
 local function refresh_decor(explorer)
-  local ok, statuscolumn = pcall(require, 'filess.statuscolumn')
-  if ok then
-    for _, view in pairs(explorer.views or {}) do statuscolumn.refresh(explorer, view) end
-  end
-  local ok_explorer, explorer_mod = pcall(require, 'filess.explorer')
-  if ok_explorer then
-    if explorer.preview ~= nil then explorer.preview.path = nil end
-    explorer_mod.update_preview(explorer)
-  end
+  local statuscolumn = require('filess.statuscolumn')
+  for _, view in pairs(explorer.views) do statuscolumn.refresh(explorer, view) end
+  local explorer_mod = require('filess.explorer')
+  explorer.preview.path = nil
+  explorer_mod.update_preview(explorer)
 end
 
 local function find_entry(explorer, path_id, op)
@@ -132,8 +125,7 @@ local function notify_empty(what)
 end
 
 local function refresh_status(explorer)
-  local ok, status = pcall(require, 'filess.status')
-  if ok then status.refresh(explorer) end
+  require('filess.status').refresh(explorer)
 end
 
 local function hide_cut_sources(explorer, items)
@@ -150,13 +142,10 @@ local function hide_cut_sources(explorer, items)
       -- Hiding a cut is an undoable edit. Start a fresh undo block so `u`
       -- restores exactly this cut; the clipboard state then follows in
       -- on_view_edited().
-      pcall(vim.api.nvim_buf_call, view.buf, function()
+      vim.api.nvim_buf_call(view.buf, function()
         vim.cmd('let &undolevels = &undolevels')
       end)
-      local ok, err = pcall(view_mod.delete_lines, explorer, view, lnums, { join_undo = true })
-      if not ok then
-        util.notify('filess: cannot hide cut source: ' .. tostring(err), vim.log.levels.WARN)
-      end
+      view_mod.delete_lines(explorer, view, lnums, { join_undo = true })
     end
   end
 end
@@ -184,8 +173,7 @@ M.cut = function(explorer)
   explorer = explorer or state.active()
   if explorer == nil then return end
   M.reconcile(explorer)
-  local ok, selection = pcall(require, 'filess.selection')
-  if not ok then return end
+  local selection = require('filess.selection')
   local items = selection.items(explorer)
   if #items == 0 then return notify_empty('cut') end
   local added = add_entries(explorer, items, 'cut')
@@ -204,8 +192,7 @@ M.copy = function(explorer)
   explorer = explorer or state.active()
   if explorer == nil then return end
   M.reconcile(explorer)
-  local ok, selection = pcall(require, 'filess.selection')
-  if not ok then return end
+  local selection = require('filess.selection')
   local items = selection.items(explorer)
   if #items == 0 then return notify_empty('copy') end
   local added = add_entries(explorer, items, 'copy')
@@ -219,24 +206,22 @@ end
 local function visual_items(explorer)
   local view = require('filess.explorer').current_view(explorer)
   if view == nil then return {}, nil end
-  local ok_view = pcall(vim.api.nvim_win_get_cursor, 0)
   local from_lnum, to_lnum
   local mode = vim.fn.mode()
-  if mode ~= nil and mode:sub(1, 1) ~= '' and mode:find('[vV\22]') then
+  if mode:find('[vV\22]') then
     -- The mapping runs while Visual mode is still active; marks are only
     -- finalized after leaving it.
     from_lnum, to_lnum = vim.fn.line('v'), vim.fn.line('.')
   else
     from_lnum, to_lnum = vim.fn.line("'<"), vim.fn.line("'>")
   end
-  if not ok_view or from_lnum <= 0 or to_lnum <= 0 then
+  if from_lnum <= 0 or to_lnum <= 0 then
     local cursor = vim.api.nvim_win_get_cursor(0)
     from_lnum, to_lnum = cursor[1], cursor[1]
   end
   view_mod.refresh_meta(explorer, view)
-  local ok, selection = pcall(require, 'filess.selection')
-  if not ok then return {}, view end
-  return selection.visual_items(explorer, view, from_lnum, to_lnum), view
+  local selection = require('filess.selection')
+  return selection.visual_items(view, from_lnum, to_lnum), view
 end
 
 M.cut_visual = function(explorer)
@@ -244,7 +229,7 @@ M.cut_visual = function(explorer)
   if explorer == nil then return end
   M.reconcile(explorer)
   local items = visual_items(explorer)
-  pcall(vim.cmd, 'normal! \27')
+  vim.cmd('normal! \27')
   if #items == 0 then return notify_empty('cut') end
   local added = add_entries(explorer, items, 'cut')
   sync_system_clipboard(items)
@@ -259,7 +244,7 @@ M.copy_visual = function(explorer)
   if explorer == nil then return end
   M.reconcile(explorer)
   local items = visual_items(explorer)
-  pcall(vim.cmd, 'normal! \27')
+  vim.cmd('normal! \27')
   if #items == 0 then return notify_empty('copy') end
   local added = add_entries(explorer, items, 'copy')
   sync_system_clipboard(items)

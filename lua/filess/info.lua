@@ -56,8 +56,8 @@ end
 local function filetype_for(path, is_dir)
   if is_dir then return 'directory' end
   if path == nil then return nil end
-  local ok, filetype = pcall(vim.filetype.match, { filename = path })
-  if ok and filetype ~= nil and filetype ~= '' then return filetype end
+  local filetype = vim.filetype.match({ filename = path })
+  if filetype ~= nil and filetype ~= '' then return filetype end
   return nil
 end
 
@@ -155,7 +155,7 @@ local function apply_content(buf, content)
   for index, line in ipairs(content.lines) do
     local label = line:match('^(%a[%w ]*):')
     if label ~= nil then
-      pcall(vim.api.nvim_buf_set_extmark, buf, ns_info, index - 1, 0, {
+      vim.api.nvim_buf_set_extmark(buf, ns_info, index - 1, 0, {
         end_col = #label,
         hl_group = 'FilessInfoKey',
         priority = 20,
@@ -174,7 +174,7 @@ local function fit_window(content)
   local config = vim.api.nvim_win_get_config(win)
   config.width, config.height = width, height
   config.col = math.max(0, math.min(config.col, vim.o.columns - width - border_width))
-  pcall(vim.api.nvim_win_set_config, win, config)
+  vim.api.nvim_win_set_config(win, config)
 end
 
 local function set_size_line(buf, content, size, scanning)
@@ -189,7 +189,7 @@ local function set_size_line(buf, content, size, scanning)
   vim.api.nvim_buf_set_lines(buf, content.size_row - 1, content.size_row, false, { line })
   vim.bo[buf].modifiable = false
   vim.api.nvim_buf_clear_namespace(buf, ns_info, content.size_row - 1, content.size_row)
-  pcall(vim.api.nvim_buf_set_extmark, buf, ns_info, content.size_row - 1, 0, {
+  vim.api.nvim_buf_set_extmark(buf, ns_info, content.size_row - 1, 0, {
     end_col = #'Size',
     hl_group = 'FilessInfoKey',
     priority = 20,
@@ -212,7 +212,7 @@ local function cancel_size_scan()
   task.cancelled = true
   stop_size_timer(task)
   if task.dir_handle ~= nil then
-    pcall(vim.uv.fs_closedir, task.dir_handle)
+    vim.uv.fs_closedir(task.dir_handle)
     task.dir_handle = nil
   end
   task.entries, task.entry_index = nil, nil
@@ -278,7 +278,7 @@ local function step_size_scan(task)
     elseif task.dir_handle ~= nil then
       local entries = vim.uv.fs_readdir(task.dir_handle)
       if entries == nil or #entries == 0 then
-        pcall(vim.uv.fs_closedir, task.dir_handle)
+        vim.uv.fs_closedir(task.dir_handle)
         task.dir_handle, task.read_dir = nil, nil
       else
         task.entries, task.entry_index = entries, 1
@@ -351,12 +351,12 @@ local function close_hover(explorer)
   local was_focused = win ~= nil and vim.api.nvim_get_current_win() == win
   hover.buf, hover.win, hover.group, hover.explorer = nil, nil, nil, nil
   hover.prev_win, hover.source_buf, hover.path, hover.content, hover.size_task = nil, nil, nil, nil, nil
-  if group ~= nil then pcall(vim.api.nvim_del_augroup_by_id, group) end
+  if group ~= nil then vim.api.nvim_del_augroup_by_id(group) end
   if win ~= nil and vim.api.nvim_win_is_valid(win) then
-    pcall(vim.api.nvim_win_close, win, true)
+    vim.api.nvim_win_close(win, true)
   end
   if buf ~= nil and vim.api.nvim_buf_is_valid(buf) then
-    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    vim.api.nvim_buf_delete(buf, { force = true })
   end
   if owner ~= nil and owner.info ~= nil then
     owner.info.buf, owner.info.win = nil, nil
@@ -365,7 +365,7 @@ local function close_hover(explorer)
     explorer.info.buf, explorer.info.win = nil, nil
   end
   if was_focused and prev_win ~= nil and vim.api.nvim_win_is_valid(prev_win) then
-    pcall(vim.api.nvim_set_current_win, prev_win)
+    vim.api.nvim_set_current_win(prev_win)
   end
 end
 
@@ -417,7 +417,7 @@ local function open_hover(explorer, content)
     focusable = true,
   })
   if not ok_win then
-    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    vim.api.nvim_buf_delete(buf, { force = true })
     util.notify('filess: cannot open info hover: ' .. tostring(win), vim.log.levels.WARN)
     return
   end
@@ -487,7 +487,7 @@ M.hover = function(explorer)
 
   local existing_buf, existing_win = M.get_hover()
   if existing_win ~= nil then
-    pcall(vim.api.nvim_set_current_win, existing_win)
+    vim.api.nvim_set_current_win(existing_win)
     return existing_buf, existing_win
   end
 
@@ -508,15 +508,14 @@ M.hover = function(explorer)
   end
   lnum = lnum or (view.cursor and view.cursor[1]) or 1
 
-  local meta = view.meta and view.meta[lnum]
+  local meta = view.meta[lnum]
   if meta == nil or meta.is_blank then
     util.notify('filess: no entry under cursor', vim.log.levels.WARN)
     return
   end
 
   -- Both hovers anchor near the cursor, so keep only one open at a time.
-  local ok_status, status = pcall(require, 'filess.status')
-  if ok_status then status.close(explorer) end
+  require('filess.status').close(explorer)
 
   return open_hover(explorer, build_content(view, meta))
 end

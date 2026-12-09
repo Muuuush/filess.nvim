@@ -18,24 +18,24 @@ end
 
 M.refresh = function(explorer, view)
   if view == nil or view.buf == nil or not vim.api.nvim_buf_is_valid(view.buf) then return end
-  if view.meta == nil or next(view.meta) == nil then
-    pcall(vim.api.nvim_buf_clear_namespace, view.buf, ns_sign, 0, -1)
-    pcall(vim.api.nvim_buf_clear_namespace, view.buf, ns_line, 0, -1)
+  if next(view.meta) == nil then
+    vim.api.nvim_buf_clear_namespace(view.buf, ns_sign, 0, -1)
+    vim.api.nvim_buf_clear_namespace(view.buf, ns_line, 0, -1)
     return
   end
 
   local selected = explorer.selection or {}
 
-  pcall(vim.api.nvim_buf_clear_namespace, view.buf, ns_sign, 0, -1)
-  pcall(vim.api.nvim_buf_clear_namespace, view.buf, ns_line, 0, -1)
+  vim.api.nvim_buf_clear_namespace(view.buf, ns_sign, 0, -1)
+  vim.api.nvim_buf_clear_namespace(view.buf, ns_line, 0, -1)
 
-  local show_icons = not (explorer.opts ~= nil and explorer.opts.content ~= nil and explorer.opts.content.icons == false)
+  local show_icons = explorer.opts.content.icons ~= false
   for lnum, meta in ipairs(view.meta) do
     local icon, hl = meta.icon, meta.icon_hl
     if meta.is_blank then icon, hl = icons.new() end
     if not show_icons then icon, hl = nil, nil end
     if icon ~= nil and icon ~= '' then
-      pcall(vim.api.nvim_buf_set_extmark, view.buf, ns_sign, lnum - 1, 0, {
+      vim.api.nvim_buf_set_extmark(view.buf, ns_sign, lnum - 1, 0, {
         sign_text = icon,
         sign_hl_group = hl or 'FilessFileIcon',
         priority = 10,
@@ -44,7 +44,7 @@ M.refresh = function(explorer, view)
     end
 
     if meta.path_id ~= nil and selected[meta.path_id] then
-      pcall(vim.api.nvim_buf_set_extmark, view.buf, ns_line, lnum - 1, 0, {
+      vim.api.nvim_buf_set_extmark(view.buf, ns_line, lnum - 1, 0, {
         line_hl_group = 'FilessSelected',
         priority = 20,
         undo_restore = true,
@@ -69,22 +69,21 @@ M.click = function(_, clicks, button, mods)
   if lnum < 1 or lnum > vim.api.nvim_buf_line_count(view.buf) then return end
 
   vim.api.nvim_set_current_win(pos.winid)
-  pcall(vim.api.nvim_win_set_cursor, pos.winid, { lnum, math.max(pos.column - 1, 0) })
+  vim.api.nvim_win_set_cursor(pos.winid, { lnum, math.max(pos.column - 1, 0) })
   view.cursor = vim.api.nvim_win_get_cursor(pos.winid)
 
-  local ok, explorer_mod = pcall(require, 'filess.explorer')
-  if ok then explorer_mod.set_depth(explorer, depth, { focus = true }) end
+  local explorer_mod = require('filess.explorer')
+  explorer_mod.set_depth(explorer, depth, { focus = true })
 
   local meta = view.meta[lnum]
   if button == 'r' then return end
 
   if clicks >= 2 then
-    if ok then explorer_mod.go_in() end
+    explorer_mod.go_in()
     return
   end
 
-  local ok_sel, selection = pcall(require, 'filess.selection')
-  if not ok_sel then return end
+  local selection = require('filess.selection')
   if mods ~= nil and mods:find('c') then
     explorer.selection_anchor = { view = view, lnum = lnum }
     selection.toggle(explorer, meta)
@@ -95,8 +94,8 @@ M.click = function(_, clicks, button, mods)
     selection.set_only(explorer, meta)
   end
 
-  if ok then explorer_mod.update_preview(explorer) end
-  if ok then explorer_mod.update_window_titles(explorer) end
+  explorer_mod.update_preview(explorer)
+  explorer_mod.update_window_titles(explorer)
 end
 
 return M
